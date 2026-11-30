@@ -287,6 +287,18 @@ describe('recency-weighted sentiment', () => {
     expect(d1.votes.price).toBe(1)                                // steadily rising closes
   })
 
+  it('each horizon counts its own events: 1, 3 and 6 at 1, 5 and 14 days, with matching weights', async () => {
+    // 1 story 1h old, 2 stories 3 days old, 3 stories 9 days old (all different stories), so the three horizons see 1, 3 and 6
+    const stories = [[H, ['AAPL bad flash']], [3 * D, ['AAPL good record iphone sales', 'AAPL good services revenue growth']],
+      [9 * D, ['AAPL good big buyback announced', 'AAPL good new chip unveiled', 'AAPL good dividend raised again']]]
+    const spread = stories.flatMap(([age, titles]) => titles.map((title) => ({ title, time: new Date(NOW.getTime() - age) })))
+    const { api } = make({ search: { body: search(spread) }, gnews: 'down', chart: { body: chart(closes, stamps) } })
+    const rec = async (h) => (await api.post('/api/predict/AAPL/sync', { horizon_days: h })).data
+    const [d1, d5, d14] = [await rec(1), await rec(5), await rec(14)]
+    expect([d1.events, d5.events, d14.events]).toEqual([1, 3, 6])
+    expect([d1.sentiment_weight, d5.sentiment_weight, d14.sentiment_weight]).toEqual([0.25, 0.5, 0.667]) // events / (events + 3)
+  })
+
   it('the EWMA stat changes with the window', async () => {
     const { api } = setup()
     const ewma = async (days) => (await api.get('/api/news/AAPL/sentiment', { params: { days } })).data.ewma_compound
