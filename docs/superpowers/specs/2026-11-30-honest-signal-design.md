@@ -177,7 +177,7 @@ Internal names (`/api/predict/...`, `onPredict`) stay as they are; renaming them
 
 New module `frontend/src/lib/local/journal.js`; `localStorage` key `ne.journal.v1`.
 
-**Record** (on each signal run), one per ticker, horizon and day (a rerun overwrites):
+**Record** (on each signal run), one per ticker, horizon and **last bar** (a rerun overwrites). A run on a weekend or holiday sees the same last bar as the run before it, so it overwrites that entry instead of adding a duplicate; the next trading day's bar starts a new entry. `day` is the date of the latest run:
 
 ```
 { ticker, horizon, day, call, lean, lastBarDay, lastClose, sigma }
@@ -185,7 +185,7 @@ New module `frontend/src/lib/local/journal.js`; `localStorage` key `ne.journal.v
 
 `sigma` is the daily volatility used for the call, so scoring needs no later data about the call itself. `lastClose` is the close on `lastBarDay`.
 
-**Score** an entry once the ticker's bars include the close `horizon` bars after `lastBarDay`. The scoring return is
+**Score** an entry once the ticker's bars include the close `horizon` bars after `lastBarDay`. Bars are counted, not calendar days: a 1-day call made on a Friday resolves with Monday's close. The scoring return is
 
 ```
 r    = close[i + horizon] / lastClose - 1        // i = the bar of lastBarDay

@@ -453,6 +453,8 @@ Expected: build succeeds.
   - `pastCalls(entries) -> null | { total, matched, chance }` (null below `JOURNAL_MIN_CALLS`).
   - `loadJournal(storage?)`, `saveJournal(entries, storage?)`: key `ne.journal.v1`, never throw.
 
+> **As built (read this first).** The overwrite key is ticker + horizon + **last bar day**, not the run day, so a weekend or holiday run overwrites instead of duplicating; scoring counts bars, never calendar days. The code blocks below predate that change; `journal.js` and `journal.test.js` are the source of truth (23 tests; 37 break-it mutations, all caught).
+
 - [ ] **3.1: Write the failing test** `frontend/src/lib/local/journal.test.js`
 
 ```js
