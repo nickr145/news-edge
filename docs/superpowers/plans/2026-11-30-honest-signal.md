@@ -649,7 +649,17 @@ export function pastCalls(entries) {
 Run: `cd frontend && npx vitest run src/lib/local/journal.test.js 2>&1 | tail -6`
 Expected: all journal tests pass. Then `npx vitest run 2>&1 | tail -4` for the full suite.
 
-- [ ] **3.5: STOP.** Report. Proposed commit: `git add frontend/src/lib/local/journal.js frontend/src/lib/local/journal.test.js && git commit -m "Signal journal: record, score, thin, summarise"`.
+- [ ] **3.4a: Break it on purpose (required, as for Step 1).** Save a copy of `journal.js`, apply each mutation below, run `npx vitest run src/lib/local/journal.test.js`, record whether it fails, restore, and confirm the file is identical at the end. Any mutation that survives gets a test (in the test file) before the step is reported.
+  - Off-by-one on the scoring bar: `i + e.horizon` to `i + e.horizon - 1` and to `i + e.horizon + 1` (both in the index and in the "not yet resolved" check).
+  - Look-ahead: score from the call's own bar (`bars[i]`) or from the last bar available instead of `bars[i + e.horizon]`; also measure the return from `bars[i + 1].close` instead of `e.lastClose`.
+  - Band: `BAND_SIGMA` removed, `sqrt(horizon)` replaced by `horizon`.
+  - `matches`: `>` and `<=` swapped at the edges; Stable using `<` instead of `<=`.
+  - Thinning: keep every entry; `>=` changed to `>` (drops the entry that starts exactly when the last one resolves); thin across tickers instead of per ticker and horizon.
+  - Overwrite: key on ticker and day only (drops the horizon), or never overwrite.
+  - Display threshold: `<` to `<=` at `JOURNAL_MIN_CALLS`; rounding of `chance` changed to floor.
+  - Storage: drop the object filter in `loadJournal`.
+
+- [ ] **3.5: STOP.** Report, including the mutation table. Proposed commit: `git add frontend/src/lib/local/journal.js frontend/src/lib/local/journal.test.js && git commit -m "Signal journal: record, score, thin, summarise"`.
 
 ---
 
