@@ -50,7 +50,9 @@ The bias and spread come from one day's snapshot of 16 tickers. They are startin
 
 ## The rule
 
-Inputs: `horizon_days` h, `signal` (recency-weighted sentiment, existing), `events` (event count in the horizon window), `closes`, `rsi`.
+Inputs: `horizon_days` h, `signal` (recency-weighted sentiment, existing), `events`, `closes`, `rsi`.
+
+`events` is the **deduplicated event count**: the length of what `eventsFor(ticker, horizon window, relevance >= 0.35)` returns in `client.js`, after articles about the same event are grouped (several outlets echoing one story count once) and storylines are damped. It is not the raw article count. One limit: storyline damping lowers an event's weight in the mean, but a long-running story still counts one event per piece in `events`. If that overstates evidence in practice, `events` can become the sum of event weights; the cases file would not change shape.
 
 **Sentiment vote** `s`, in [-1, 1], with evidence weight `w`; none if `events = 0`:
 
@@ -78,6 +80,8 @@ neither:          lean = 0
 ```
 
 **Agreement** (both votes exist): compare `w*s` with `p`. `opposite` if the signs differ and both are at least 0.10 in size, `same` if the same sign and both at least 0.10, otherwise `neutral`. One vote: `one_input`. None: `none`.
+
+**News only is intended to be weak.** With no usable price history (a new listing, fewer than 30 bars), the call comes from `w*s` alone, capped at moderate. On the 2026-11-30 cross-section, using today's numbers, about 6 of 14 tickers with news would still cross the ±0.25 threshold (AAPL, MSFT, AMZN, AVGO up; META, XOM down), so it is not "almost always Stable". It is deliberately more cautious than the two-input case, and rare in practice, since it needs a ticker with fewer than 30 daily bars.
 
 **Lone-input cap**: when agreement is `one_input` or `neutral`, `lean` is clamped to ±0.60 (`ONE_INPUT_CAP`). A neutral second input is not a second opinion, so it must not lift a price-only call back above moderate. The cap changes the number, so the label and the meter match. It never changes the verdict (the cap is above the 0.25 threshold).
 
@@ -138,7 +142,7 @@ New module `frontend/src/lib/local/journal.js`; `localStorage` key `ne.journal.v
 
 **Display** (shown on the Signal card, across all tickers, not per ticker):
 
-- Count only **independent** calls. Entries for the same ticker and horizon are thinned to at least `horizon` bars apart, because consecutive daily calls overlap in the same price window.
+- Count only **independent** calls, using non-overlapping windows, not one per day. Per ticker and horizon, take entries earliest first and keep one only if its `lastBarDay` is at or after the bar where the previously kept entry resolves (`horizon` bars after its `lastBarDay`). Skipped entries stay in the journal but are not counted, because consecutive daily calls look at the same price window.
 - Show nothing until there are **20 independent scored calls**.
 - Show the result next to the **chance baseline**: "Past calls: 11 of 24 matched (chance about 33%)".
 - The baseline is the average, over those calls, of the chance a call of that type would match under zero drift and normal returns with the band above: Rise 30.9%, Fall 30.9%, Stable 38.3%. A history of mostly Stable calls therefore has a baseline near 38%, not 33%.
