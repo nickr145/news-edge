@@ -86,3 +86,37 @@ describe('rule_v3 properties', () => {
     }
   })
 })
+
+describe('rule_v3 boundaries', () => {
+  const calm = cases.cases.find((c) => c.name === 'price_only_calm_ticker_rises').input.closes // 65 bars
+  const priceVoteOf = (horizonDays, closes) => signalRule({ horizonDays, signal: 0, events: 0, closes, rsi: 50 }).votes.price
+
+  it('needs 30 bars for a price vote: 29 gives none, 30 gives one', () => {
+    expect(priceVoteOf(5, calm.slice(-29))).toBeNull()
+    expect(priceVoteOf(5, calm.slice(-30))).not.toBeNull()
+  })
+
+  it('needs more bars than the lookback: a 20-day horizon looks back 40 bars, so 40 bars give none and 41 give one', () => {
+    expect(priceVoteOf(20, calm.slice(-40))).toBeNull()
+    expect(priceVoteOf(20, calm.slice(-41))).not.toBeNull()
+  })
+
+  it('a lean of exactly the threshold is a call, in both directions', () => {
+    const short = cases.cases.find((c) => c.name === 'not_enough_data').input.closes
+    // one event has weight 0.25, and a very strong signal is a vote of +/-1, so the lean is exactly +/-0.25
+    const up = signalRule({ horizonDays: 5, signal: 0.5, events: 1, closes: short, rsi: 50 })
+    const down = signalRule({ horizonDays: 5, signal: -0.5, events: 1, closes: short, rsi: 50 })
+    expect([up.recommendation, up.strength, up.strength_label]).toEqual(['RISE', 0.25, 'weak'])
+    expect([down.recommendation, down.strength, down.strength_label]).toEqual(['FALL', 0.25, 'weak'])
+  })
+
+  it('news alone is labelled weak up to 0.40 and moderate from 0.50, and never strong, however many events', () => {
+    const short = cases.cases.find((c) => c.name === 'not_enough_data').input.closes
+    const label = (events, signal) => signalRule({ horizonDays: 5, signal, events, closes: short, rsi: 50 }).strength_label
+    // news only: lean = w * s with s = 1 once the signal is above 0.29, so lean = events / (events + 3)
+    expect(label(1, 0.5)).toBe('weak')        // 0.25
+    expect(label(2, 0.5)).toBe('weak')        // 0.40
+    expect(label(3, 0.5)).toBe('moderate')    // 0.50
+    expect(label(1000, 0.5)).toBe('moderate') // capped at 0.60, never 'strong'
+  })
+})
