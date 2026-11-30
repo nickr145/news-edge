@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest'
+import { predict, priceFeatures } from './analytics'
+import { independentScored, loadJournal, matches, pastCalls, recordCall, saveJournal, scoreEntries } from './journal'
+
+const day = (i) => `2026-02-${String(i + 1).padStart(2, '0')}`
+const bar = (date, close) => ({ timestamp: `${date}T14:30:00.000Z`, close })
+const barsFrom = (closes) => closes.map((close, i) => bar(day(i), close))
+const call = (over = {}) => ({ ticker: 'AAPL', horizon: 5, day: day(0), call: 'RISE', lean: 0.5, lastBarDay: day(0), lastClose: 100, sigma: 0.01, ...over })
+const scored = (i, over = {}) => ({ ...call({ day: day(i), lastBarDay: day(i) }), result: { r: 0.05, band: 0.011, matched: true, resolvedDay: day(i + 5) }, ...over })
+
+// A real prediction, as the route returns it. 2026-02-06 is a Friday.
+const prediction = (over = {}) => {
+  const closes = Array.from({ length: 40 }, (_, i) => 100 + i)
+  return { ...predict({ ticker: 'aapl', horizonDays: 5, signal: 0.3, events: 20, closes, lastBarDay: '2026-02-06', ewma1d: 0, ewma7d: 0, sentimentVolatility: 0, articleVolume24h: 0, price: priceFeatures([]), now: new Date('2026-02-06T21:00:00Z') }), ...over }
+}
+
+describe('recording calls', () => {
+  it('records what predict returns', () => {
+    const [e] = recordCall([], prediction())
+    expect(e).toMatchObject({ ticker: 'AAPL', horizon: 5, day: '2026-02-06', call: 'RISE', lastBarDay: '2026-02-06', lastClose: 139 })
+    expect(e.lean).toBeGreaterThan(0)
+    expect(e.sigma).toBeGreaterThan(0)
+  })
+
+  it('a rerun on the same bar overwrites, a different horizon does not', () => {
+    const p = prediction()
+    const once = recordCall([], p)
+    expect(recordCall(once, p)).toHaveLength(1)
+    expect(recordCall(once, { ...p, horizon_days: 14 })).toHaveLength(2)
+  })
+
+  it('a different ticker is a different entry', () => {
+    const once = recordCall([], prediction())
+    expect(recordCall(once, prediction({ ticker: 'MSFT' }))).toHaveLength(2)
+  })
+
+  it('a run on a day with no new bar (weekend or holiday) overwrites, never duplicates; the next bar starts a new entry', () => {
+    const fri = prediction()
+    const sat = prediction({ predicted_at: '2026-02-07T10:00:00.000Z', lean: 0.7 })   // same last bar (Friday)
+    const sun = prediction({ predicted_at: '2026-02-08T10:00:00.000Z', lean: 0.8 })
+    const weekend = recordCall(recordCall(recordCall([], fri), sat), sun)
+    expect(weekend).toHaveLength(1)
+    expect(weekend[0]).toMatchObject({ lastBarDay: '2026-02-06', day: '2026-02-08', lean: 0.8 }) // the latest run of that bar wins
+    const mon = prediction({ predicted_at: '2026-02-09T15:00:00.000Z', last_bar_day: '2026-02-09', last_close: 141 })
+    expect(recordCall(weekend, mon)).toHaveLength(2)
+  })
+
+  it('skips a prediction that cannot be scored later (no price vote, no last bar, no close)', () => {
+    const entries = []
+    expect(recordCall(entries, prediction({ price_daily_sigma: null }))).toBe(entries)
+    expect(recordCall(entries, prediction({ last_bar_day: null }))).toBe(entries)
+    expect(recordCall(entries, prediction({ last_close: null }))).toBe(entries)
+    expect(recordCall(entries, prediction({ last_close: 0 }))).toBe(entries)
+  })
+
+  it('does not mutate the journal it was given', () => {
+    const entries = [call()]
+    const copy = JSON.parse(JSON.stringify(entries))
+    recordCall(entries, prediction())
+    expect(entries).toEqual(copy)
+  })
+})
+
+describe('scoring', () => {
+  it('matches: Rise above the band, Fall below it, Stable inside it (edges included for Stable)', () => {
+    expect(matches('RISE', 0.02, 0.01)).toBe(true)
+    expect(matches('RISE', 0.01, 0.01)).toBe(false)
+    expect(matches('FALL', -0.02, 0.01)).toBe(true)
+    expect(matches('FALL', -0.01, 0.01)).toBe(false)
+    expect(matches('FALL', 0.02, 0.01)).toBe(false)
+    expect(matches('STABLE', 0.01, 0.01)).toBe(true)
+    expect(matches('STABLE', -0.01, 0.01)).toBe(true)
+    expect(matches('STABLE', 0.02, 0.01)).toBe(false)
+  })
+
+  it('resolves at exactly `horizon` bars after the call and measures from lastClose', () => {
+    const entries = [call()]
+    expect(scoreEntries(entries, 'AAPL', barsFrom([100, 101, 102, 103, 104]))).toBe(entries) // bar 5 does not exist yet
+    const [e] = scoreEntries(entries, 'AAPL', barsFrom([100, 101, 102, 103, 104, 106]))
+    expect(e.result.r).toBeCloseTo(0.06, 12)
+    expect(e.result.band).toBeCloseTo(0.5 * 0.01 * Math.sqrt(5), 12)
+    expect(e.result.matched).toBe(true)
+    expect(e.result.resolvedDay).toBe(day(5))
+    expect(entries[0].result).toBeUndefined() // input not mutated
+  })
+
+  it('uses the bar `horizon` after the call, not a later one (no look-ahead)', () => {
+    const [e] = scoreEntries([call()], 'AAPL', barsFrom([100, 101, 102, 103, 104, 106, 90, 80]))
+    expect(e.result.r).toBeCloseTo(0.06, 12)
+    expect(e.result.resolvedDay).toBe(day(5))
+  })
+
+  it('measures from the close the call was made at, even when that differs from the bar close', () => {
+    const [e] = scoreEntries([call({ lastClose: 102 })], 'AAPL', barsFrom([100, 101, 102, 103, 104, 106]))
+    expect(e.result.r).toBeCloseTo(106 / 102 - 1, 12)
+  })
+
+  it('counts bars, not calendar days: a 1-day call made on a Friday resolves with Monday\'s close', () => {
+    const fri = call({ horizon: 1, day: '2026-02-06', lastBarDay: '2026-02-06', lastClose: 100 })
+    const thuFri = [bar('2026-02-05', 99), bar('2026-02-06', 100)]
+    expect(scoreEntries([fri], 'AAPL', thuFri)).toEqual([fri]) // no Monday bar yet: unresolved, however many days have passed
+    const [e] = scoreEntries([fri], 'AAPL', [...thuFri, bar('2026-02-09', 106)])
+    expect(e.result.resolvedDay).toBe('2026-02-09')
+    expect(e.result.r).toBeCloseTo(0.06, 12)
+  })
+
+  it('a 5-day call across a holiday gap still resolves 5 bars later', () => {
+    const entry = call({ lastBarDay: '2026-02-13', day: '2026-02-13' }) // Friday before Presidents Day (no bar on the 16th)
+    const bars = ['2026-02-13', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-23'].map((d, i) => bar(d, 100 + i))
+    const [e] = scoreEntries([entry], 'AAPL', bars)
+    expect(e.result.resolvedDay).toBe('2026-02-23')
+    expect(e.result.r).toBeCloseTo(0.05, 12)
+  })
+
+  it('only scores the matching ticker and never rescoring', () => {
+    const six = barsFrom([100, 101, 102, 103, 104, 106])
+    const [msft] = scoreEntries([call({ ticker: 'MSFT' })], 'AAPL', six)
+    expect(msft.result).toBeUndefined()
+    const done = scoreEntries([call()], 'AAPL', six)
+    expect(scoreEntries(done, 'AAPL', barsFrom([100, 101, 102, 103, 104, 90]))[0].result.r).toBeCloseTo(0.06, 12)
+  })
+
+  it('leaves a call alone when its bar is not in the loaded bars', () => {
+    const entries = [call({ lastBarDay: '2025-01-02' })]
+    expect(scoreEntries(entries, 'AAPL', barsFrom([100, 101, 102, 103, 104, 106]))).toBe(entries)
+  })
+})
+
+describe('independent calls and the summary', () => {
+  it('keeps non-overlapping windows per ticker and horizon, earliest first', () => {
+    const daily = Array.from({ length: 22 }, (_, i) => scored(i))
+    expect(independentScored(daily).map((e) => e.lastBarDay)).toEqual([day(0), day(5), day(10), day(15), day(20)])
+  })
+
+  it('does not depend on the order entries are stored in', () => {
+    const daily = Array.from({ length: 22 }, (_, i) => scored(i)).reverse()
+    expect(independentScored(daily)).toHaveLength(5)
+  })
+
+  it('different tickers and horizons are counted separately', () => {
+    const list = [scored(0), scored(1), scored(0, { ticker: 'MSFT' }), scored(0, { horizon: 14, result: { r: 0, band: 0, matched: false, resolvedDay: day(14) } })]
+    expect(independentScored(list)).toHaveLength(3)
+  })
+
+  it('shows nothing below 20 scored calls, including an empty or half-written journal; shows from exactly 20', () => {
+    const calls = (n) => Array.from({ length: n }, (_, k) => scored(0, { ticker: `T${k}` }))
+    expect(pastCalls(calls(19))).toBeNull()
+    expect(pastCalls(calls(20))).toMatchObject({ total: 20 })
+    expect(pastCalls([])).toBeNull()
+    expect(pastCalls([{}, { result: {} }, call()])).toBeNull() // unscored or malformed entries are ignored, not counted, not a crash
+  })
+
+  it('ignores scored-looking entries that are missing a resolution day, however many there are', () => {
+    const halfWritten = Array.from({ length: 25 }, (_, k) => ({ ...call({ ticker: `T${k}` }), result: { matched: true } }))
+    expect(independentScored(halfWritten)).toEqual([])
+    expect(pastCalls(halfWritten)).toBeNull()
+  })
+
+  it('summarises 11 of 24 with the chance baseline (12 Rise at 30.9% + 12 Stable at 38.3% = 8.3, shown as 8)', () => {
+    const list = Array.from({ length: 24 }, (_, k) => scored(0, { ticker: `T${k}`, call: k < 12 ? 'RISE' : 'STABLE', result: { r: 0, band: 0, matched: k < 11, resolvedDay: day(5) } }))
+    expect(pastCalls(list)).toEqual({ total: 24, matched: 11, chance: 8 })
+  })
+
+  it('rounds the chance figure to the nearest whole call (23 Stable calls: 8.8, shown as 9)', () => {
+    const list = Array.from({ length: 23 }, (_, k) => scored(0, { ticker: `T${k}`, call: 'STABLE' }))
+    expect(pastCalls(list).chance).toBe(9)
+  })
+
+  it('uses the Fall baseline for Fall calls', () => {
+    const list = Array.from({ length: 20 }, (_, k) => scored(0, { ticker: `T${k}`, call: k < 10 ? 'FALL' : 'STABLE' }))
+    expect(pastCalls(list).chance).toBe(Math.round(10 * 0.309 + 10 * 0.383))
+  })
+})
+
+describe('storage', () => {
+  const store = (initial) => { const m = new Map(initial ? [['ne.journal.v1', initial]] : []); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v) } }
+  it('round-trips and survives corrupt data or a failing store', () => {
+    const s = store()
+    saveJournal([call()], s)
+    expect(loadJournal(s)).toEqual([call()])
+    expect(loadJournal(store('not json'))).toEqual([])
+    expect(loadJournal(store('{"a":1}'))).toEqual([])
+    expect(loadJournal(store('[1,null,{"ticker":"AAPL"}]'))).toEqual([{ ticker: 'AAPL' }]) // only objects survive
+    expect(() => saveJournal([call()], { setItem() { throw new Error('quota') } })).not.toThrow()
+  })
+})
