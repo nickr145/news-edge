@@ -148,6 +148,23 @@ describe('rule_v3 properties', () => {
       }
     }
   })
+
+  it('news pushing against the price vote (or neutral) never lifts the lean in the price direction above the price-only strength', () => {
+    const { SENT_BIAS } = SIGNAL_CONSTANTS
+    for (const c of cases.cases) {
+      const price = signalRule(toArgs(c.input)).votes.price
+      if (!price) continue
+      const priceOnly = signalRule({ ...toArgs(c.input), events: 0, signal: 0 }).strength
+      const [from, to] = price > 0 ? [-0.5, SENT_BIAS] : [0, 0.6] // signals that vote against, or not for, the price direction
+      for (const events of [1, 3, 10, 30]) {
+        for (let signal = from; signal <= to; signal += 0.02) {
+          const out = signalRule({ ...toArgs(c.input), events, signal })
+          // signed along the price direction: strong opposing news may flip the call, which is then a lean the other way
+          expect(out.lean * Math.sign(price), `${c.name} events ${events} signal ${signal}`).toBeLessThanOrEqual(priceOnly + EPS)
+        }
+      }
+    }
+  })
 })
 ```
 
@@ -241,12 +258,12 @@ export function signalRule({ horizonDays, signal, events, closes, rsi }) {
 - [ ] **1.4: Run the test and see it pass**
 
 Run: `cd frontend && npx vitest run src/lib/local/signal.test.js 2>&1 | tail -8`
-Expected: all pass (1 constants + 21 cases + 4 sweeps + 2 properties = 28 tests). If a case fails, compare with the reference expectations in `data/signal_cases.json` before changing anything; the cases are the contract.
+Expected: all pass (1 constants + 21 cases + 4 sweeps + 3 properties = 29 tests). If a case fails, compare with the reference expectations in `data/signal_cases.json` before changing anything; the cases are the contract.
 
 - [ ] **1.5: Run the full suite**
 
 Run: `cd frontend && npx vitest run 2>&1 | tail -4`
-Expected: 96 + 28 passed, 2 skipped.
+Expected: 96 + 29 passed, 2 skipped.
 
 - [ ] **1.6: STOP.** Report to the user: files added, test counts, any deviation. Proposed commit (only after approval): `git add frontend/src/lib/local/signal.js frontend/src/lib/local/signal.test.js && git commit -m "rule_v3: pure signal rule tested against the shared fixtures"`.
 
