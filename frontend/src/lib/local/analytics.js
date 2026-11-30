@@ -2,6 +2,7 @@
 // itself mirrored by ios/NewsEdge/Shared/Analytics.swift. Keep numerically in step with them
 // (sample std/cov, EWMA alpha 0.3). Sentiment is VADER, the backend's default engine.
 import vader from 'vader-sentiment'
+import { signalRule } from './signal'
 
 export const mean = (v) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0)
 
@@ -122,18 +123,21 @@ export function priceFeatures(bars) {
 }
 
 /**
- * The backend's fallback rule (no trained model exists in production either), except that `signal`
- * is the recency-weighted sentiment over the chosen horizon, so the 1/5/14-day buttons differ.
+ * The on-device signal (rule_v3, see signal.js and the spec). `signal` is the recency-weighted sentiment over the chosen
+ * horizon, `events` the deduplicated event count in that window, `closes` the daily closes (oldest first).
  */
-export function predict({ ticker, horizonDays, signal, ewma1d, ewma7d, sentimentVolatility, articleVolume24h, price, now = new Date() }) {
+export function predict({ ticker, horizonDays, signal, events, closes, lastBarDay, ewma1d, ewma7d, sentimentVolatility, articleVolume24h, price, now = new Date() }) {
+  const r = signalRule({ horizonDays, signal, events, closes, rsi: price.rsi_14 })
   return {
     id: Math.floor(now.getTime() / 1000),
     ticker: String(ticker).toUpperCase(),
     predicted_at: now.toISOString(),
-    recommendation: signal > 0.15 ? 'RISE' : signal < -0.15 ? 'FALL' : 'STABLE',
-    confidence: Math.min(0.85, 0.52 + Math.abs(signal) * 0.35),
+    ...r,
+    events,
     sentiment_score: signal,
     price_rsi: price.rsi_14,
+    last_bar_day: lastBarDay ?? null,
+    last_close: closes.length ? closes[closes.length - 1] : null,
     feature_importances: {
       ewma_sentiment_1d: ewma1d,
       ewma_sentiment_7d: ewma7d,
@@ -143,7 +147,7 @@ export function predict({ ticker, horizonDays, signal, ewma1d, ewma7d, sentiment
       momentum_5d: price.momentum_5d,
       bb_position: price.bb_position,
       volume_ratio: price.volume_ratio,
-      __model: { version: 'fallback_rule_v2', reason: 'on_device_rule' }
+      __model: { version: 'rule_v3', reason: 'on_device_rule' }
     },
     horizon_days: horizonDays
   }

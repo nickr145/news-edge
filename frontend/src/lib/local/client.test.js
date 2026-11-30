@@ -159,14 +159,26 @@ describe('endpoints', () => {
     expect(t.points[1].bucket.slice(0, 10)).toBe('2026-11-11')
     expect(t.points[1].mean_compound).toBeCloseTo((0.8 - 0.75 * (1 + 0.5 * Math.log(2))) / (1 + (1 + 0.5 * Math.log(2))), 9)
   })
-  it('subscribe is a no-op and predict returns the fallback rule', async () => {
+  it('subscribe is a no-op and predict returns the rule_v3 signal', async () => {
     const closes = Array.from({ length: 40 }, (_, i) => 100 + i), stamps = closes.map((_, i) => 1767225600 + i * 86400)
     const { api } = make({ search: { body: search(items) }, gnews: 'down', chart: { body: chart(closes, stamps) } })
     expect((await api.post('/api/news/subscribe/AAPL', null, { params: {} })).data.ok).toBe(true)
     const { data: p } = await api.post('/api/predict/AAPL/sync', { horizon_days: 14 })
     expect(p.horizon_days).toBe(14)
     expect(['RISE', 'STABLE', 'FALL']).toContain(p.recommendation)
-    expect(p.feature_importances.__model.version).toBe('fallback_rule_v2')
+    expect(p.feature_importances.__model.version).toBe('rule_v3')
+    expect(typeof p.strength).toBe('number')
+    expect(p.confidence).toBeUndefined()
+    expect(p.last_bar_day).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(p.last_close).toBe(139)
+  })
+  it('last_close and last_bar_day come from the final bar (the journal scores against them)', async () => {
+    const closes = [...Array.from({ length: 39 }, (_, i) => 100 + i), 120] // the last bar is lower than the one before it
+    const stamps = closes.map((_, i) => 1767225600 + i * 86400)
+    const { api } = make({ search: { body: search(items) }, gnews: 'down', chart: { body: chart(closes, stamps) } })
+    const { data: p } = await api.post('/api/predict/AAPL/sync', { horizon_days: 5 })
+    expect(p.last_close).toBe(120)
+    expect(p.last_bar_day).toBe(new Date(stamps[39] * 1000).toISOString().slice(0, 10))
   })
   it('subscribe/predict stay wired when the horizon is omitted (defaults to 5 days)', async () => {
     const closes = Array.from({ length: 40 }, (_, i) => 100 + i), stamps = closes.map((_, i) => 1767225600 + i * 86400)
@@ -261,15 +273,18 @@ describe('recency-weighted sentiment', () => {
   const closes = Array.from({ length: 40 }, (_, i) => 100 + i), stamps = closes.map((_, i) => 1767225600 + i * 86400)
   const setup = () => make({ search: { body: search(mood) }, gnews: 'down', chart: { body: chart(closes, stamps) } })
 
-  it('the 1 / 5 / 14 day horizons give different recommendations', async () => {
+  it('the 1 / 5 / 14 day horizons use different news windows and different price lookbacks', async () => {
     const { api } = setup()
     const rec = async (h) => (await api.post('/api/predict/AAPL/sync', { horizon_days: h })).data
     const [d1, d5, d14] = [await rec(1), await rec(5), await rec(14)]
-    expect([d1.recommendation, d5.recommendation, d14.recommendation]).toEqual(['FALL', 'STABLE', 'RISE'])
-    expect(d1.sentiment_score).toBeCloseTo(-0.6, 9)            // only the fresh negative is inside 1 day
+    expect([d1, d5, d14].map((d) => d.price_lookback_bars)).toEqual([5, 10, 28])
+    expect(d1.sentiment_score).toBeCloseTo(-0.6, 9)               // only the fresh negative is inside 1 day
+    expect(d1.events).toBe(1)
+    expect(d1.votes.sentiment).toBe(-1)                           // -0.6 / 0.20, clamped
     expect(d1.sentiment_score).toBeLessThan(d5.sentiment_score)
-    expect(d5.sentiment_score).toBeLessThan(d14.sentiment_score) // a longer horizon lets the older positives count
-    expect(d1.confidence).toBeCloseTo(0.52 + 0.6 * 0.35, 9)
+    expect(d5.sentiment_score).toBeLessThan(d14.sentiment_score)  // a longer horizon lets the older positives count
+    expect(d1.events).toBeLessThan(d14.events)
+    expect(d1.votes.price).toBe(1)                                // steadily rising closes
   })
 
   it('the EWMA stat changes with the window', async () => {

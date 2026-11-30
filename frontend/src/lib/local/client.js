@@ -169,7 +169,8 @@ export function createLocalApi({
       const [bars, one, seven, inHorizon, all] = await Promise.all([
         src.bars(t), eventsFor(t, daysAgo(1), 0.35), eventsFor(t, daysAgo(7), 0.35), eventsFor(t, daysAgo(horizon), 0.35), articles(t)])
       return A.predict({
-        ticker: t, horizonDays: horizon, signal: signalOf(inHorizon, horizon),
+        ticker: t, horizonDays: horizon, signal: signalOf(inHorizon, horizon), events: inHorizon.length,
+        closes: bars.map((b) => b.close), lastBarDay: (bars.at(-1)?.timestamp || '').slice(0, 10) || null,
         ewma1d: signalOf(one, 1), ewma7d: signalOf(seven, 7), sentimentVolatility: A.weightedStd(seven.map((e) => e.value), seven.map((e) => e.weight)),
         articleVolume24h: all.filter((a) => Date.parse(a.published_at) >= daysAgo(1)).length,
         price: A.priceFeatures(bars), now: now()

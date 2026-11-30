@@ -62,11 +62,28 @@ describe('analytics port', () => {
     expect(A.sourceWeight('Reuters')).toBe(1.25); expect(A.sourceWeight('Zacks')).toBe(1)
   })
 
-  it('prediction rule', () => {
-    const rec = (s) => A.predict({ ticker: 'aapl', horizonDays: 5, signal: s, ewma1d: 0, ewma7d: 0, sentimentVolatility: 0, articleVolume24h: 0, price: A.priceFeatures([]) })
-    expect(rec(0.2).recommendation).toBe('RISE'); expect(rec(-0.2).recommendation).toBe('FALL'); expect(rec(0.15).recommendation).toBe('STABLE')
-    expect(rec(0).confidence).toBe(0.52); expect(rec(5).confidence).toBe(0.85)
-    expect(rec(0).ticker).toBe('AAPL')
-    expect(rec(0).feature_importances.__model.version).toBe('fallback_rule_v2') // PredictionCard keys off this
+  it('prediction carries the rule_v3 fields', () => {
+    const closes = Array.from({ length: 40 }, (_, i) => 100 + i)
+    const p = A.predict({ ticker: 'aapl', horizonDays: 5, signal: 0.3, events: 20, closes, lastBarDay: '2026-02-09', ewma1d: 0, ewma7d: 0, sentimentVolatility: 0, articleVolume24h: 0, price: A.priceFeatures([]) })
+    expect(p.ticker).toBe('AAPL')
+    expect(p.recommendation).toBe('RISE')
+    expect(p.strength).toBe(1)
+    expect(p.events).toBe(20)
+    expect(p.votes.price).toBe(1)
+    expect(p.price_lookback_bars).toBe(10)
+    expect(p.last_close).toBe(139)
+    expect(p.last_bar_day).toBe('2026-02-09')
+    expect(p.confidence).toBeUndefined()
+    expect(p.feature_importances.__model.version).toBe('rule_v3')
+  })
+
+  it('last_close is the final close and last_bar_day is passed through untouched', () => {
+    const closes = [...Array.from({ length: 39 }, (_, i) => 100 + i), 120] // the last bar is lower than the one before it
+    const args = { ticker: 'aapl', horizonDays: 5, signal: 0, events: 0, lastBarDay: '2026-02-09', ewma1d: 0, ewma7d: 0, sentimentVolatility: 0, articleVolume24h: 0, price: A.priceFeatures([]) }
+    const p = A.predict({ ...args, closes })
+    expect(p.last_close).toBe(120)
+    expect(p.last_bar_day).toBe('2026-02-09')
+    expect(A.predict({ ...args, closes: [], lastBarDay: undefined }).last_close).toBeNull()
+    expect(A.predict({ ...args, closes: [], lastBarDay: undefined }).last_bar_day).toBeNull()
   })
 })

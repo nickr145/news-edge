@@ -113,7 +113,7 @@ label: Stable -> none; < 0.45 weak; < 0.70 moderate; else strong
 
 **RSI** never changes the verdict. Above 70 adds `overbought`, below 30 adds `oversold`.
 
-Output: the existing fields plus `strength`, `strength_label`, `votes: {sentiment, price}`, `sentiment_weight`, `agreement`, `rsi_note`, `price_lookback_bars` (L), `price_return` (r, a fraction), `price_typical_move` (sigma * sqrt(L), a fraction), and `__model: { version: 'rule_v3' }`. `confidence` is removed. The shared cases check every one of these fields.
+Output: the existing fields plus `strength`, `strength_label`, `votes: {sentiment, price}`, `sentiment_weight`, `agreement`, `rsi_note`, `price_lookback_bars` (L), `price_return` (r, a fraction), `price_typical_move` (sigma * sqrt(L), a fraction), and `__model: { version: 'rule_v3' }` (kept under `feature_importances`, where the card already looked for it). The route also returns `events` (the deduplicated event count the weight was computed from), `lean` (signed), and, for the journal, `price_daily_sigma`, `last_bar_day` and `last_close` (the date and close of the final bar). `confidence` is removed. The shared cases check every one of these fields.
 
 ### Constants (one block, all guesses)
 
