@@ -1,0 +1,190 @@
+import { describe, expect, it, vi } from 'vitest'
+import cases from '../../../data/signal_cases.json'
+import { predict } from './local/analytics'
+import { signalRule } from './local/signal'
+import { copy } from './copy'
+import { explainKind, signalView } from './signalView'
+
+// A prediction built the way the route builds it, from a fixture's inputs.
+const prediction = (c, over = {}) => ({
+  ...predict({
+    ticker: 'AAPL', horizonDays: c.input.horizon_days, signal: c.input.signal, events: c.input.events, closes: c.input.closes, lastBarDay: '2026-02-09',
+    ewma1d: 0, ewma7d: 0, sentimentVolatility: 0, articleVolume24h: 0, price: { rsi_14: c.input.rsi, momentum_5d: 0, bb_position: 0.5, volume_ratio: 1 }
+  }),
+  horizonDays: c.input.horizon_days,
+  ...over
+})
+// What the rule itself says for the same inputs, called separately.
+const rule = (c) => signalRule({ horizonDays: c.input.horizon_days, signal: c.input.signal, events: c.input.events, closes: c.input.closes, rsi: c.input.rsi })
+const byName = (name) => cases.cases.find((c) => c.name === name)
+const c = byName
+
+const KIND = {
+  price_only_calm_ticker_rises: 'one_input', price_only_volatile_ticker_stays_stable: 'one_input', horizon_1_day: 'one_input',
+  horizon_5_day: 'one_input', horizon_14_day: 'one_input', overbought_note_only: 'one_input',
+  news_and_price_agree: 'raised', news_and_price_conflict: 'opposite', conflict_that_still_ends_in_a_verdict: 'opposite',
+  high_evidence_news_flat_price: 'raised', thin_coverage_cannot_saturate: 'raised', typical_vader_positive_is_neutral: 'unchanged',
+  thin_neutral_news_dilutes_only_a_little: 'quiet', all_neutral_news_flat_price: 'unchanged', all_neutral_news_rising_price: 'quiet',
+  all_neutral_news_no_price: 'one_input', news_only_is_capped: 'one_input', strongly_negative_news_only_is_capped: 'one_input',
+  bearish_news_only: 'one_input', thin_news_only: 'one_input', not_enough_data: 'no_data'
+}
+
+describe('signalView shows the rule\'s numbers, for every fixture', () => {
+  for (const c of cases.cases) {
+    it(c.name, () => {
+      const out = rule(c)
+      const v = signalView(prediction(c))
+
+      // the numbers on screen are the rule's own outputs
+      expect(v.strength).toBe(out.strength)
+      expect(v.meterScale).toBe(out.strength)
+      expect(v.priceOnlyStrength).toBe(out.price_only_strength)
+      expect(v.news.vote).toBe(out.votes.sentiment)
+      expect(v.price.vote).toBe(out.votes.price)
+      expect(v.call).toBe(out.recommendation)
+      expect(v.word).toBe(copy.verdict[out.recommendation])
+      expect(v.agreement).toBe(out.agreement)
+      expect(v.explainKind).toBe(KIND[c.name])
+
+      // both inputs are always on the card, whether or not the input exists
+      expect(v.news.text, 'news row').toBeTruthy()
+      expect(v.price.text, 'price row').toBeTruthy()
+      expect(v.news.state === 'none').toBe(out.votes.sentiment === null)
+      expect(v.price.state === 'none').toBe(out.votes.price === null)
+
+      // the text carries the rule's numbers
+      if (out.votes.sentiment !== null) {
+        expect(v.news.text).toContain(Math.abs(c.input.signal).toFixed(3))
+        expect(v.news.text).toContain(String(c.input.events))
+      }
+      if (out.votes.price !== null) {
+        expect(v.price.text).toContain(`${out.price_lookback_bars}-day`)
+        expect(v.price.text).toContain(Math.abs(out.price_return * 100).toFixed(1))
+        expect(v.price.text).toContain((out.price_typical_move * 100).toFixed(1))
+      }
+      if (['raised', 'opposite', 'quiet', 'weaker'].includes(v.explainKind)) {
+        expect(v.explanation).toContain(out.price_only_strength.toFixed(2))
+        expect(v.explanation).toContain(out.strength.toFixed(2))
+      }
+      if (v.explainKind === 'one_input') expect(v.explanation).toContain('0.60')
+    })
+  }
+})
+
+describe('signalView', () => {
+  it('shows both rows before the first result and while one is calculating', () => {
+    for (const predicting of [false, true]) {
+      const v = signalView(null, { predicting })
+      expect(v.empty).toBe(true)
+      expect(v.news.text).toBeTruthy()
+      expect(v.price.text).toBeTruthy()
+      expect(v.predicting).toBe(predicting)
+      expect(v.explanation).toBeNull()
+    }
+  })
+
+  it('explains a drop after news arrives with both numbers: price alone, and with news', () => {
+    const v = signalView(prediction(byName('thin_neutral_news_dilutes_only_a_little')))
+    expect(v.priceOnlyStrength).toBe(0.6)
+    expect(v.strength).toBeLessThan(v.priceOnlyStrength)
+    expect(v.explainKind).toBe('quiet')
+    expect(v.explanation).toContain('0.60')
+    expect(v.explanation).toContain('0.51')
+  })
+
+  it('does not explain anything when news changed nothing', () => {
+    expect(signalView(prediction(byName('typical_vader_positive_is_neutral'))).explanation).toBeNull()
+  })
+
+  it('labels a zero vote as quiet news, not missing news', () => {
+    expect(signalView(prediction(byName('all_neutral_news_flat_price'))).news.state).toBe('quiet')
+    expect(signalView(prediction(byName('price_only_calm_ticker_rises'))).news.state).toBe('none')
+  })
+
+  it('reads the horizon the call was asked for, not the dropdown\'s current value', () => {
+    expect(signalView({ ...prediction(byName('news_and_price_agree')), horizonDays: 14 }).horizon).toBe(14)
+    expect(signalView({ ...prediction(byName('news_and_price_agree')), horizonDays: undefined }).horizon).toBe(5)
+  })
+
+  it('maps the verdict to the meter tone', () => {
+    expect(signalView(prediction(byName('news_and_price_agree'))).tone).toBe('rise')
+    expect(signalView(prediction(byName('conflict_that_still_ends_in_a_verdict'))).tone).toBe('fall')
+    expect(signalView(prediction(byName('not_enough_data'))).tone).toBe('stable')
+  })
+
+  it('shows the same-direction note only when news and price agree', () => {
+    expect(signalView(prediction(byName('news_and_price_agree'))).agreementNote).toBe(copy.agreementNote)
+    expect(signalView(prediction(byName('news_and_price_conflict'))).agreementNote).toBe('')
+  })
+
+  it('classifies a result with no price-only strength as no price vote', () => {
+    expect(explainKind({ votes: { sentiment: 0.5, price: null }, strength: 0.4, agreement: 'one_input' })).toBe('one_input')
+    expect(explainKind(null)).toBe('empty')
+  })
+
+  it('shows the RSI note only when there is one', () => {
+    expect(signalView(prediction(byName('overbought_note_only'))).rsiText).toBe(copy.rsi.overbought)
+    expect(signalView(prediction(byName('news_and_price_agree'))).rsiText).toBeNull()
+  })
+})
+
+describe('signalView: details the fixtures do not reach', () => {
+  const both = (over = {}) => ({ recommendation: 'RISE', strength: 0.3, strength_label: 'weak', agreement: 'same', votes: { sentiment: 0.5, price: 0.8 }, price_only_strength: 0.3, sentiment_score: 0.2, events: 10, sentiment_weight: 0.77, horizon_days: 5, price_lookback_bars: 10, price_return: 0.02, price_typical_move: 0.03, rsi_note: null, ...over })
+
+  it('news and price agreeing without changing the strength is reported as same direction', () => {
+    expect(explainKind(both())).toBe('same_direction')
+    expect(explainKind(both({ agreement: 'neutral' }))).toBe('unchanged')
+  })
+
+  it('reads the price-only strength the rule supplied, and does not work it out again', () => {
+    // a price vote of 0.8 would give 0.60 if this view recomputed it; the rule said 0.3, so nothing changed
+    expect(explainKind(both({ strength: 0.3, price_only_strength: 0.3 }))).toBe('same_direction')
+    expect(explainKind(both({ strength: 0.3, price_only_strength: 0.6 }))).toBe('weaker')
+  })
+
+  it('a small non-zero news vote is active, not quiet; only an exact zero is quiet', () => {
+    const small = { ...c('typical_vader_positive_is_neutral'), input: { ...c('typical_vader_positive_is_neutral').input, signal: 0.1 } } // vote (0.1 - 0.09) / 0.2 = 0.05
+    const v = signalView(prediction(small))
+    expect(v.news.vote).toBeCloseTo(0.05, 3)
+    expect(v.news.state).toBe('active')
+    expect(signalView(prediction(c('typical_vader_positive_is_neutral'))).news.state).toBe('quiet')
+  })
+
+  it('hands the explanation the rule\'s two numbers, the right way round', () => {
+    for (const name of ['thin_neutral_news_dilutes_only_a_little', 'news_and_price_conflict', 'news_and_price_agree']) {
+      const out = rule(c(name))
+      const kind = signalView(prediction(c(name))).explainKind
+      const spy = vi.spyOn(copy.explain, kind).mockImplementation((args) => `${JSON.stringify(args)}`)
+      try {
+        const args = JSON.parse(signalView(prediction(c(name))).explanation)
+        expect(args.priceOnly, name).toBe(out.price_only_strength)
+        expect(args.strength, name).toBe(out.strength)
+      } finally { spy.mockRestore() }
+    }
+  })
+
+  it('shows the same-direction note only for a same-direction result, whatever the note says', () => {
+    const saved = copy.agreementNote
+    copy.agreementNote = 'NOTE'
+    try {
+      expect(signalView(prediction(c('news_and_price_agree'))).agreementNote).toBe('NOTE')
+      expect(signalView(prediction(c('news_and_price_conflict'))).agreementNote).toBe('')
+      expect(signalView(prediction(c('price_only_calm_ticker_rises'))).agreementNote).toBe('')
+    } finally { copy.agreementNote = saved }
+  })
+})
+
+describe('interim copy', () => {
+  // Step 7 rewrites the wording that exists today (the LEGACY keys). Everything introduced since must already be free of the retired words.
+  const LEGACY = new Set(['stripEmpty', 'cardEmpty', 'button', 'error', 'reads'])
+  const sample = { signal: 0.062, events: 38, vote: 0, weight: 0.93, bars: 10, ret: -0.021, typical: 0.034, strength: 0.51, priceOnly: 0.6, cap: 0.6, label: 'weak', horizon: 5, matched: 11, total: 24, chance: 8 }
+  const call = (fn) => { for (const arg of [{ ...sample }, 0.42]) { try { const v = fn(arg); if (typeof v === 'string') return [v] } catch { /* wrong argument shape */ } } return [] }
+  const strings = (node) => (typeof node === 'string' ? [node] : typeof node === 'function' ? call(node) : node && typeof node === 'object' ? Object.values(node).flatMap(strings) : [])
+
+  it('new strings never say confidence or prediction', () => {
+    for (const [key, value] of Object.entries(copy)) {
+      if (LEGACY.has(key)) continue
+      for (const text of strings(value)) expect(text, key).not.toMatch(/confidence|prediction|predict\b/i)
+    }
+  })
+})
