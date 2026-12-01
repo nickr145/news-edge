@@ -56,6 +56,8 @@ The bias, spread and weight constants come from one day's snapshot. They are sta
 
 Inputs: `horizon_days` h, `signal` (recency-weighted sentiment, existing), `events`, `closes`, `rsi`.
 
+`closes` are **completed** daily closes. While the market is open Yahoo's last daily bar is today's, still forming, with the latest price as its close; the price source flags it (`partial`) and the signal, the price features and the journal fields all leave it out. Otherwise a call would use an intraday price, and a journal entry scored from that price would start its window partway through a move the call had already seen.
+
 `events` is the **deduplicated event count**: the length of what `eventsFor(ticker, horizon window, relevance >= 0.35)` returns in `client.js`, after articles about the same event are grouped (several outlets echoing one story count once) and storylines are damped. It is not the raw article count. One limit: storyline damping lowers an event's weight in the mean, but a long-running story still counts one event per piece in `events`. If that overstates evidence in practice, `events` can become the sum of event weights (note to revisit once there is real data; the cases file would not change shape).
 
 **Sentiment vote** `s`, in [-1, 1], with evidence weight `w`; none if `events = 0`:
@@ -113,7 +115,7 @@ label: Stable -> none; < 0.45 weak; < 0.70 moderate; else strong
 
 **RSI** never changes the verdict. Above 70 adds `overbought`, below 30 adds `oversold`.
 
-Output: the existing fields plus `strength`, `strength_label`, `votes: {sentiment, price}`, `sentiment_weight`, `agreement`, `rsi_note`, `price_lookback_bars` (L), `price_return` (r, a fraction), `price_typical_move` (sigma * sqrt(L), a fraction), and `__model: { version: 'rule_v3' }` (kept under `feature_importances`, where the card already looked for it). The route also returns `events` (the deduplicated event count the weight was computed from), `lean` (signed), and, for the journal, `price_daily_sigma`, `last_bar_day` and `last_close` (the date and close of the final bar). `confidence` is removed. The shared cases check every one of these fields.
+Output: the existing fields plus `strength`, `strength_label`, `votes: {sentiment, price}`, `sentiment_weight`, `agreement`, `rsi_note`, `price_lookback_bars` (L), `price_return` (r, a fraction), `price_typical_move` (sigma * sqrt(L), a fraction), and `__model: { version: 'rule_v3' }` (kept under `feature_importances`, where the card already looked for it). The route also returns `events` (the deduplicated event count the weight was computed from), `lean` (signed), `price_only_strength` (what price alone would give: the same rule run again with the news removed, not a second copy of the formula; null without a price vote), and, for the journal, `price_daily_sigma`, `last_bar_day` and `last_close` (the date and close of the last **completed** bar). `confidence` is removed. The shared cases check every one of these fields.
 
 ### Constants (one block, all guesses)
 

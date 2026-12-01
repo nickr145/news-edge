@@ -1091,6 +1091,8 @@ Expected: build succeeds, suite passes.
 
 Logic is already tested in Step 3; the hook only connects it. Verify by looking at `localStorage` in the browser.
 
+- [ ] **6.0: Storage must never break the page (required).** Before the hook: `loadJournal` and `saveJournal` currently read `globalThis.localStorage` in a default parameter, which is evaluated outside their `try` (browsers can throw on merely touching `localStorage`, for example with site data blocked). Move that access inside the `try`, with tests first: define a `localStorage` getter that throws and check that `loadJournal()` returns `[]` and `saveJournal([...])` does not throw; a `setItem` that throws (quota, private mode) must not throw either (already tested). Note for the user: `useWatchlist.js` writes `localStorage` without a `try` in its effect, so a failing `setItem` there can already break the page; it is outside this plan, so report it, do not fix it unasked.
+
 - [ ] **6.1: Write the hook** `frontend/src/hooks/useJournal.js`
 
 ```js
