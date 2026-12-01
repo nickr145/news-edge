@@ -120,9 +120,26 @@ describe('scoring', () => {
     expect(scoreEntries(done, 'AAPL', barsFrom([100, 101, 102, 103, 104, 90]))[0].result.r).toBeCloseTo(0.06, 12)
   })
 
-  it('leaves a call alone when its bar is not in the loaded bars', () => {
-    const entries = [call({ lastBarDay: '2025-01-02' })]
-    expect(scoreEntries(entries, 'AAPL', barsFrom([100, 101, 102, 103, 104, 106]))).toBe(entries)
+  it('never scores a call against a bar other than its own: a bar that is not loaded leaves it unscored', () => {
+    // bars: Thu 5th, Fri 6th, Mon 9th ... a week of them
+    const week = ['2026-02-05', '2026-02-06', '2026-02-09', '2026-02-10', '2026-02-11', '2026-02-12', '2026-02-13'].map((d, i) => bar(d, 100 + i))
+    const unscored = (lastBarDay, horizon = 1) => {
+      const entries = [call({ lastBarDay, day: lastBarDay, horizon })]
+      expect(scoreEntries(entries, 'AAPL', week), lastBarDay).toBe(entries) // the very same array: nothing was scored
+    }
+    unscored('2025-01-02')   // older than every loaded bar (for example outside the window the page fetched)
+    unscored('2026-02-04')   // the day before the first loaded bar
+    unscored('2026-02-07')   // a Saturday: not a bar, so not the Friday before it and not the Monday after it
+    unscored('2026-02-08')   // a Sunday
+    unscored('2026-03-01')   // after the last loaded bar
+    // and the same call is scored once its own bar is there
+    expect(scoreEntries([call({ lastBarDay: '2026-02-06', horizon: 1 })], 'AAPL', week)[0].result.resolvedDay).toBe('2026-02-09')
+  })
+
+  it('a call whose bar is loaded but whose resolving bar is not yet stays unscored, not scored against the last bar it has', () => {
+    const thru = ['2026-02-09', '2026-02-10', '2026-02-11'].map((d, i) => bar(d, 100 + i))
+    const entries = [call({ lastBarDay: '2026-02-10', horizon: 5 })]
+    expect(scoreEntries(entries, 'AAPL', thru)).toBe(entries)
   })
 })
 
