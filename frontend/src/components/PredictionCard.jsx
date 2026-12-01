@@ -23,6 +23,7 @@ const INPUT_FORMAT = {
 }
 
 function Inputs({ importances }) {
+  if (!importances) return null
   const rows = Object.keys(INPUT_FORMAT).filter((k) => Number.isFinite(Number(importances[k])))
   return (
     <div className="drivers">
@@ -35,46 +36,6 @@ function Inputs({ importances }) {
           </div>
         ))}
       </div>
-    </div>
-  )
-}
-
-function Drivers({ importances }) {
-  if (!importances) return null
-
-  const meta = importances.__model || {}
-  const isFallback = meta.version === 'fallback_rule_v2'
-  if (isFallback) return <Inputs importances={importances} />
-
-  const entries = Object.entries(importances)
-    .filter(([k]) => !k.startsWith('__'))
-    .map(([k, v]) => ({ key: k, label: FEATURE_LABELS[k] || k, value: Number(v) }))
-    .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
-    .slice(0, 5)
-
-  if (!entries.length) return null
-
-  const maxAbs = Math.max(...entries.map((e) => Math.abs(e.value)), 1e-9)
-
-  return (
-    <div className="drivers">
-      <div className="drivers-title">
-        {isFallback ? 'Feature values' : 'What moved the signal'}
-        {!isFallback && <span className="drivers-tag">XGB · SHAP</span>}
-      </div>
-      {entries.map(({ key, label, value }) => {
-        const pct = Math.round((Math.abs(value) / maxAbs) * 100)
-        const dir = value >= 0 ? 'pos' : 'neg'
-        return (
-          <div key={key} className="driver-row">
-            <span className="driver-label">{label}</span>
-            <div className="driver-track" aria-hidden="true">
-              <div className={`driver-bar ${dir}`} style={{ width: `${pct}%` }} />
-            </div>
-            <span className={`driver-val ${value >= 0 ? 'up' : 'down'}`}>{value >= 0 ? '+' : '−'}{Math.abs(value).toFixed(3)}</span>
-          </div>
-        )
-      })}
     </div>
   )
 }
@@ -92,7 +53,7 @@ export default function PredictionCard({ prediction, onPredict, predicting, hori
               <span className="kv-value">{Number(prediction.sentiment_score || 0).toFixed(3)}</span>
             </div>
           </div>
-          <Drivers importances={prediction.feature_importances} />
+          <Inputs importances={prediction.feature_importances} />
         </>
       ) : (
         <p className="muted-text">{predicting ? 'Calculating…' : 'Run a prediction to see what drives the signal.'}</p>
