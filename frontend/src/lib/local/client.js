@@ -30,7 +30,7 @@ export function createLocalApi({
   storylineMode, // 'off' | 'shadow' | 'on'; default: storylines.semantic.mode
   storylineSimilarity // default: storylines.semantic.similarity (only evaluation overrides it)
 } = {}) {
-  const src = createSources({ fetchImpl, storage })
+  const src = createSources({ fetchImpl, storage, now: () => now().getTime() })
   const newsKey = (t) => `newsedge_news_v1_${A.yahooSymbol(t)}`
   const loadNews = (t) => { try { return JSON.parse(storage.getItem(newsKey(t)) || '[]') } catch { return [] } }
   const saveNews = (t, a) => { try { storage.setItem(newsKey(t), JSON.stringify(a)) } catch { /* quota: keep working from memory this session */ } }
@@ -168,12 +168,13 @@ export function createLocalApi({
       const horizon = body?.horizon_days ?? 5
       const [bars, one, seven, inHorizon, all] = await Promise.all([
         src.bars(t), eventsFor(t, daysAgo(1), 0.35), eventsFor(t, daysAgo(7), 0.35), eventsFor(t, daysAgo(horizon), 0.35), articles(t)])
+      const done = bars.filter((b) => !b.partial) // completed bars only: today's bar is still forming while the market is open
       return A.predict({
         ticker: t, horizonDays: horizon, signal: signalOf(inHorizon, horizon), events: inHorizon.length,
-        closes: bars.map((b) => b.close), lastBarDay: (bars.at(-1)?.timestamp || '').slice(0, 10) || null,
+        closes: done.map((b) => b.close), lastBarDay: (done.at(-1)?.timestamp || '').slice(0, 10) || null,
         ewma1d: signalOf(one, 1), ewma7d: signalOf(seven, 7), sentimentVolatility: A.weightedStd(seven.map((e) => e.value), seven.map((e) => e.weight)),
         articleVolume24h: all.filter((a) => Date.parse(a.published_at) >= daysAgo(1)).length,
-        price: A.priceFeatures(bars), now: now()
+        price: A.priceFeatures(done), now: now()
       })
     }]
   ]

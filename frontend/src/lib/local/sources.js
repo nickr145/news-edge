@@ -3,7 +3,7 @@ import { yahooSymbol } from './analytics'
 
 const dayStr = (d) => d.toISOString().slice(0, 10)
 
-export function createSources({ fetchImpl = (...a) => fetch(...a), proxyBase = '/api/proxy', storage } = {}) {
+export function createSources({ fetchImpl = (...a) => fetch(...a), proxyBase = '/api/proxy', storage, now = () => Date.now() } = {}) {
   const memo = new Map() // url -> { at, text }
   const inflight = new Map() // url -> Promise<text>: concurrent callers (bars, risk, predict) share one request
 
@@ -39,6 +39,14 @@ export function createSources({ fetchImpl = (...a) => fetch(...a), proxyBase = '
       if ([o, h, l, c].some((x) => x == null)) return
       bars.push({ timestamp: new Date(ts * 1000).toISOString(), open: o, high: h, low: l, close: c, volume: q.volume[i] ?? 0 })
     })
+    // While the session is open Yahoo's last bar is today's, still forming: its close is the latest price. Flag it so the
+    // signal and the journal can use completed bars only (the chart and the quote still show it).
+    const regular = result.meta?.currentTradingPeriod?.regular
+    const last = bars[bars.length - 1]
+    if (regular && last) {
+      const nowSec = now() / 1000
+      if (nowSec >= regular.start && nowSec < regular.end && Date.parse(last.timestamp) / 1000 >= regular.start) last.partial = true
+    }
     return bars
   }
 
