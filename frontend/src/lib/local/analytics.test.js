@@ -74,6 +74,7 @@ describe('analytics port', () => {
     expect(p.last_close).toBe(139)
     expect(p.last_bar_day).toBe('2026-02-09')
     expect(p.confidence).toBeUndefined()
+    expect(p.price_only_strength).toBe(0.6) // price alone: a lone input is capped at 0.60
     expect(p.feature_importances.__model.version).toBe('rule_v3')
   })
 

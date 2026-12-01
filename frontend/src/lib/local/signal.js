@@ -36,7 +36,7 @@ export function priceVote(horizonDays, closes) {
   return { p: clamp(r / typical / K.PRICE_FULL_Z, -1, 1), L, r, typical, sigma }
 }
 
-export function signalRule({ horizonDays, signal, events, closes, rsi }) {
+function evaluate({ horizonDays, signal, events, closes, rsi }) {
   const { s, w } = sentimentVote(signal, events)
   const pv = priceVote(horizonDays, closes)
   const p = pv ? pv.p : null
@@ -74,4 +74,14 @@ export function signalRule({ horizonDays, signal, events, closes, rsi }) {
     lean: round(lean, 3),
     price_daily_sigma: pv ? pv.sigma : null
   }
+}
+
+/**
+ * The signal, plus `price_only_strength`: what price alone would give. It is the same rule run again with the news
+ * removed (not a second copy of the formula), so the two can never drift apart. null without a price vote.
+ */
+export function signalRule(args) {
+  const out = evaluate(args)
+  const priceOnly = out.votes.price === null ? null : args.events > 0 ? evaluate({ ...args, events: 0, signal: 0 }).strength : out.strength
+  return { ...out, price_only_strength: priceOnly }
 }

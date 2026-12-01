@@ -120,3 +120,27 @@ describe('rule_v3 boundaries', () => {
     expect(label(1000, 0.5)).toBe('moderate') // capped at 0.60, never 'strong'
   })
 })
+
+describe('price_only_strength: what price alone would give', () => {
+  it('is the rule itself run with the news removed, for every fixture', () => {
+    for (const c of cases.cases) {
+      const out = signalRule(toArgs(c.input))
+      const withoutNews = signalRule({ ...toArgs(c.input), events: 0, signal: 0 })
+      expect(out.price_only_strength, c.name).toBe(out.votes.price === null ? null : withoutNews.strength)
+    }
+  })
+
+  it('is null without a price vote, and the strength itself when there is no news', () => {
+    const named = (n) => signalRule(toArgs(cases.cases.find((c) => c.name === n).input))
+    expect(named('not_enough_data').price_only_strength).toBeNull()
+    expect(named('news_only_is_capped').price_only_strength).toBeNull()
+    expect(named('price_only_calm_ticker_rises').price_only_strength).toBe(named('price_only_calm_ticker_rises').strength)
+  })
+
+  it('shows what news did to a call: unchanged, pulled down, or lifted', () => {
+    const named = (n) => signalRule(toArgs(cases.cases.find((c) => c.name === n).input))
+    expect(named('thin_neutral_news_dilutes_only_a_little')).toMatchObject({ price_only_strength: 0.6, strength: 0.509 })
+    expect(named('news_and_price_conflict').price_only_strength).toBe(0.6)
+    expect(named('high_evidence_news_flat_price')).toMatchObject({ price_only_strength: 0, strength: 0.465 })
+  })
+})
