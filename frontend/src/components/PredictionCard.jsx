@@ -1,3 +1,6 @@
+import { copy } from '../lib/copy'
+import { signalView } from '../lib/signalView'
+
 const FEATURE_LABELS = {
   ewma_sentiment_1d: 'Sentiment 1d',
   ewma_sentiment_7d: 'Sentiment 7d',
@@ -9,8 +12,7 @@ const FEATURE_LABELS = {
   volume_ratio: 'Volume ratio',
 }
 
-// The on-device rule reports its raw inputs, not contributions, so show them as plain values:
-// no bars, no +/- colour (a bar there would just compare RSI's 0-100 scale with a -1..1 sentiment).
+// Other readings, shown for context as plain values. The rule itself uses news sentiment and the price trend (RSI only adds a note).
 const INPUT_FORMAT = {
   ewma_sentiment_1d: (v) => v.toFixed(3),
   ewma_sentiment_7d: (v) => v.toFixed(3),
@@ -27,7 +29,7 @@ function Inputs({ importances }) {
   const rows = Object.keys(INPUT_FORMAT).filter((k) => Number.isFinite(Number(importances[k])))
   return (
     <div className="drivers">
-      <div className="drivers-title">Inputs <span title="The rule uses news sentiment only; price inputs are shown for context">(context, not all used)</span></div>
+      <div className="drivers-title">Inputs <span title="The rule uses news sentiment and the price trend; the rest is shown for context">(context, not all used)</span></div>
       <div className="kv">
         {rows.map((k) => (
           <div key={k} className="kv-row">
@@ -40,24 +42,33 @@ function Inputs({ importances }) {
   )
 }
 
-/** Inputs behind the signal (the verdict itself lives in the strip above), plus horizon and re-run. */
-export default function PredictionCard({ prediction, onPredict, predicting, horizonDays, onHorizonChange }) {
+function Row({ label, title, children }) {
+  return (
+    <div className="kv-row">
+      <span className="kv-label">{label}</span>
+      <span className="kv-value" title={title || undefined}>{children}</span>
+    </div>
+  )
+}
+
+/** The inputs behind the signal (the verdict itself lives in the strip above), plus horizon and re-run. */
+export default function PredictionCard({ prediction, onPredict, predicting, horizonDays, onHorizonChange, pastCalls }) {
+  const view = signalView(prediction, { predicting })
   return (
     <div className="card">
       <h2 className="card-title">Signal inputs</h2>
-      {prediction ? (
-        <>
-          <div className="kv">
-            <div className="kv-row">
-              <span className="kv-label">Sentiment signal ({prediction.horizonDays}-day)</span>
-              <span className="kv-value">{Number(prediction.sentiment_score || 0).toFixed(3)}</span>
-            </div>
-          </div>
-          <Inputs importances={prediction.feature_importances} />
-        </>
-      ) : (
-        <p className="muted-text">{predicting ? 'Calculating…' : 'Run a prediction to see what drives the signal.'}</p>
-      )}
+      <div className="kv">
+        <Row label={copy.rowNews} title={copy.news.tooltip}>{view.news.text}</Row>
+        <Row label={copy.rowPrice}>{view.price.text}</Row>
+        {!view.empty && <Row label={copy.rowDirection}>{view.agreementText}</Row>}
+      </div>
+      {view.explanation && <p className="muted-text" aria-live="polite">{view.explanation}</p>}
+      {view.agreementNote && <p className="muted-text">{view.agreementNote}</p>}
+      {view.rsiText && <p className="muted-text">{view.rsiText}</p>}
+      {view.empty && <p className="muted-text">{predicting ? copy.cardCalculating : copy.cardEmpty}</p>}
+      {copy.ruleLine && <p className="muted-text">{copy.ruleLine}</p>}
+      {prediction && <Inputs importances={prediction.feature_importances} />}
+      {pastCalls && <p className="muted-text" title={copy.pastCallsTooltip || undefined}>{copy.pastCalls(pastCalls)}</p>}
       <div className="model-controls">
         <label className="field">
           Horizon
@@ -68,7 +79,7 @@ export default function PredictionCard({ prediction, onPredict, predicting, hori
           </select>
         </label>
         <button className="btn btn--primary" onClick={onPredict} disabled={predicting}>
-          {predicting ? 'Analyzing…' : prediction ? 'Run again' : 'Run prediction'}
+          {predicting ? copy.button.busy : prediction ? copy.button.again : copy.button.idle}
         </button>
       </div>
     </div>

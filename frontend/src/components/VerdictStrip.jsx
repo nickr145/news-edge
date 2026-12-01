@@ -1,21 +1,10 @@
+import { copy } from '../lib/copy'
 import { signed, usd } from '../lib/format'
+import { signalView } from '../lib/signalView'
 
-const DIRECTION = {
-  rise: { word: 'Rise', arrow: '▲' },
-  buy: { word: 'Rise', arrow: '▲' },
-  fall: { word: 'Fall', arrow: '▼' },
-  sell: { word: 'Fall', arrow: '▼' },
-  stable: { word: 'Stable', arrow: '–' },
-  hold: { word: 'Stable', arrow: '–' },
-}
-const CLASS = { rise: 'rise', buy: 'rise', fall: 'fall', sell: 'fall', stable: 'stable', hold: 'stable' }
-
-/** Top of the stock page: who it is, where it trades, and what the model expects, on one line. */
+/** Top of the stock page: who it is, where it trades, and the lean, on one line. */
 export default function VerdictStrip({ ticker, companyName, quote, prediction, predicting }) {
-  const key = prediction?.recommendation?.toLowerCase()
-  const dir = DIRECTION[key]
-  const tone = CLASS[key] || ''
-  const confidence = prediction ? Math.max(0, Math.min(1, Number(prediction.confidence) || 0)) : 0
+  const view = signalView(prediction, { predicting })
   const up = quote?.change > 0
   const down = quote?.change < 0
 
@@ -43,18 +32,19 @@ export default function VerdictStrip({ ticker, companyName, quote, prediction, p
       </div>
 
       <div className="verdict-signal" aria-live="polite">
-        {dir ? (
+        {view.empty ? (
+          <span className="verdict-pending">{predicting ? copy.stripCalculating : copy.stripEmpty}</span>
+        ) : (
           <>
             <div className="verdict-call">
-              <span className={`verdict-word ${tone}`}>{dir.word} {dir.arrow}</span>
-              <span className="verdict-conf"><b>{(confidence * 100).toFixed(0)}%</b> confidence · {prediction.horizonDays}-day</span>
+              <span className={`verdict-word ${view.tone}`}>{view.word} {view.arrow}</span>
+              <span className="verdict-conf">{view.strengthText}</span>
             </div>
-            <div className="meter" role="img" aria-label={`Confidence ${(confidence * 100).toFixed(0)} percent`}>
-              <div className={`meter-fill ${tone}`} style={{ transform: `scaleX(${confidence})` }} />
+            <div className="meter" role="img" aria-label={copy.meterLabel(view.strength)}>
+              <div className={`meter-fill ${view.tone}`} style={{ transform: `scaleX(${view.meterScale})` }} />
             </div>
+            {copy.strengthNote && <div className="verdict-note">{copy.strengthNote}</div>}
           </>
-        ) : (
-          <span className="verdict-pending">{predicting ? 'Calculating the signal…' : 'No signal yet. Run a prediction.'}</span>
         )}
       </div>
     </section>
