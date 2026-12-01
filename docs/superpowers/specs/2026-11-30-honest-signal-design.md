@@ -162,6 +162,7 @@ The data keeps `RISE` / `FALL` / `STABLE`; only the words shown change.
   - One line: "Rule-based lean, not a forecast. It does not know about the market."
   - Button: "Run signal" / "Run again" while idle, "Analyzing…" while running. Empty state: "Run the signal to see what drives it."
 - **Past calls line:** see "Signal journal". Section name in the UI: "Past calls, checked against price".
+- **Header quote label:** "Last daily close" is wrong while the market is open, because the price shown is then the forming bar's latest price. Show "Latest price (market open)" in that case and "Last daily close" otherwise.
 - **Existing strings changed:**
 
 | Now | New | File |

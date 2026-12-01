@@ -907,7 +907,9 @@ Expected: all pass. If a `KIND` entry disagrees with the code, the spec's rule (
 - Modify (rewrite): `frontend/src/components/VerdictStrip.jsx`
 - Modify (rewrite): `frontend/src/components/PredictionCard.jsx`
 
-No new logic, so no new test: this step is the thin rendering of the tested view-model. Verification is the build, the suite, and a look at the page.
+> **As built.** The components got render tests after all: `frontend/src/components/signalComponents.test.jsx` renders both components to static markup with `react-dom/server` (no DOM library needed) for all 21 fixtures, plus tests that stub `copy` strings and walk the element tree to reach the button and dropdown handlers. 34 break-it mutations of the two components are all caught (12 survived the first version of the tests). The dead bar-chart branch was removed first, in its own commit (`aac3858`).
+
+Previously planned: "no new test: this step is the thin rendering of the tested view-model." Verification is the build, the suite, and a look at the page.
 
 - [ ] **5.0: Remove the unreachable bar view, as its own commit.** In `PredictionCard.jsx` the `Drivers` function has a SHAP branch that only runs for a trained model, and no trained model exists. Make the smallest change that removes it, before anything else changes:
   - Delete the whole `Drivers` function (the one that computes `entries`, `maxAbs` and renders `driver-row`s).
@@ -1087,20 +1089,23 @@ Expected: build succeeds, suite passes.
 
 **Files:**
 - Create: `frontend/src/hooks/useJournal.js`
-- Modify: `frontend/src/pages/TickerPage.jsx` (4 small edits)
+- Modify: `frontend/src/pages/TickerPage.jsx` (3 small edits)
 
 Logic is already tested in Step 3; the hook only connects it. Verify by looking at `localStorage` in the browser.
 
 - [ ] **6.0: Storage must never break the page (required).** Before the hook: `loadJournal` and `saveJournal` currently read `globalThis.localStorage` in a default parameter, which is evaluated outside their `try` (browsers can throw on merely touching `localStorage`, for example with site data blocked). Move that access inside the `try`, with tests first: define a `localStorage` getter that throws and check that `loadJournal()` returns `[]` and `saveJournal([...])` does not throw; a `setItem` that throws (quota, private mode) must not throw either (already tested). Note for the user: `useWatchlist.js` writes `localStorage` without a `try` in its effect, so a failing `setItem` there can already break the page; it is outside this plan, so report it, do not fix it unasked.
 
-- [ ] **6.1: Write the hook** `frontend/src/hooks/useJournal.js`
+- [ ] **6.0b: Tests first for the journal's own bars (required).** Add to `journal.test.js`: (a) an entry whose bar is 200 bars back (so its resolving bar is 195 back, between bar 90 and bar 400) scores correctly when given the last 400 bars, and stays unscored when given only the last 90 (which is exactly what the extra fetch is for); (b) export `JOURNAL_BARS = 400` from `journal.js` and assert it is at least 250 (a year of trading days). Add to `client.test.js`: the bars route called with `limit: 400` on a 300-bar fixture returns all 300 bars, and with `limit: 30` returns the last 30. Run them red (the export is missing), then add `export const JOURNAL_BARS = 400` to `journal.js`.
+
+- [ ] **6.1: Write the hook** `frontend/src/hooks/useJournal.js`. It fetches its own bars, so the page's chart limit stays at 30. The fetch is a slice of price history the page already loaded and cached (5 minutes, in-flight requests shared), so it adds no network request.
 
 ```js
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { loadJournal, pastCalls, recordCall, saveJournal, scoreEntries } from '../lib/local/journal'
+import { api } from '../lib/api'
+import { JOURNAL_BARS, loadJournal, pastCalls, recordCall, saveJournal, scoreEntries } from '../lib/local/journal'
 
-/** Past calls on this device: `record` saves a call, loaded bars resolve the ones they now cover. */
-export function useJournal(ticker, bars) {
+/** Past calls on this device: `record` saves a call; opening a ticker resolves the calls its bars now cover. */
+export function useJournal(ticker) {
   const [entries, setEntries] = useState(() => loadJournal())
 
   const update = useCallback((fn) => {
@@ -1112,8 +1117,13 @@ export function useJournal(ticker, bars) {
   }, [])
 
   useEffect(() => {
-    if (ticker && bars?.length) update((prev) => scoreEntries(prev, ticker, bars))
-  }, [ticker, bars, update])
+    if (!ticker) return undefined
+    let live = true
+    api.get(`/api/price/${ticker}/bars`, { params: { limit: JOURNAL_BARS } })
+      .then((res) => { if (live) update((prev) => scoreEntries(prev, ticker, res.data || [])) })
+      .catch(() => { /* no bars, nothing to score; the journal is a convenience */ })
+    return () => { live = false }
+  }, [ticker, update])
 
   const record = useCallback((prediction) => update((prev) => recordCall(prev, prediction)), [update])
   const summary = useMemo(() => pastCalls(entries), [entries])
@@ -1127,14 +1137,11 @@ export function useJournal(ticker, bars) {
 ```js
 import { useJournal } from '../hooks/useJournal'
 ```
-2. Add after `const { isWatched, toggle } = useWatchlist()` is not possible before `bars` exists; add directly after the `const [predicting, setPredicting] = useState(false)` line (line 30):
+2. Add directly after the `const [predicting, setPredicting] = useState(false)` line (line 30):
 ```js
-  const journal = useJournal(ticker, bars)
+  const journal = useJournal(ticker)
 ```
-3. Score against enough history: change line 50 from `const barLimit = Math.max(windowDays, 30)` to
-```js
-    const barLimit = Math.max(windowDays, 90) // enough bars to score a call made a few weeks ago (the chart crops to the sentiment range)
-```
+3. Leave `barLimit` as it is (`Math.max(windowDays, 30)`): the journal fetches its own bars.
 4. Record each result: in `triggerPrediction`, after `setPrediction({ ...queued.data, horizonDays })` (line 93) add:
 ```js
       journal.record(queued.data)
@@ -1146,15 +1153,15 @@ import { useJournal } from '../hooks/useJournal'
 Run: `cd frontend && npm run build 2>&1 | tail -4 && npx vitest run 2>&1 | tail -4`
 Expected: build succeeds, suite passes.
 
-- [ ] **6.3a: Prove the 30 to 90 bar change adds no network calls.** The bars route is `(await src.bars(t)).slice(-(p.limit ?? 100))` (`client.js:161`): `src.bars` fetches the price history once, caches it for 5 minutes and shares concurrent requests, and `limit` only slices the result. Confirm with a throwaway script in the scratchpad (not committed) that counts proxy requests through `createLocalApi` with a counting `fetchImpl` and an in-memory `storage`, calling `/api/price/NVDA/bars` with `limit` 30 and then 90 and the risk route once. Expected: the same number of `target=chart` requests for both limits (one per symbol, NVDA and SPY), and a second bars call served from the cache. Report the counts.
+- [ ] **6.3a: Prove the 400-bar journal fetch adds no network calls.** The bars route is `(await src.bars(t)).slice(-(p.limit ?? 100))` (`client.js:161`): `src.bars` fetches the price history once, caches it for 5 minutes and shares concurrent requests, and `limit` only slices the result. Confirm with a throwaway script in the scratchpad (not committed) that counts proxy requests through `createLocalApi` with a counting `fetchImpl` and an in-memory `storage`: bars with `limit` 30, then 400, then the risk route. Expected: the same number of `target=chart` requests as with `limit` 30 alone (one per symbol, the ticker and SPY), the second and third calls served from the cache. Report the counts.
 
 - [ ] **6.4: Look at it.** Reload a ticker page, then in the browser console run `JSON.parse(localStorage.getItem('ne.journal.v1'))`: one entry for the ticker, horizon and day, with `lastBarDay`, `lastClose` and `sigma`. Reload again: still one entry (overwrite). Change Horizon and run: a second entry. The "Past calls" line stays hidden (fewer than 20 scored calls): there must be no "Past calls" text, no empty paragraph, no extra gap above the Horizon control, and no "0 of 0", `NaN` or `undefined` anywhere in the card (look at the card's DOM in the inspector, not only at the screen).
 
-What to check in the browser for the 90-bar change (tell the user this list):
-  1. DevTools, Network, filter `api/proxy`: opening a ticker shows the same number of `target=chart` requests as before the change (one per symbol: the ticker and SPY for the risk panel), and no `429` or failed requests.
-  2. Reload the same ticker within 5 minutes: the chart request is not repeated (cache), and the chart appears at the same speed as before.
-  3. The price chart looks the same once sentiment arrives (it crops to the sentiment range); before that it may briefly show the longer history, which is expected.
-  4. Header quote (last close and change) is unchanged.
+What to check in the browser for the journal's 400-bar fetch (tell the user this list):
+  1. DevTools, Network, filter `api/proxy`: opening a ticker shows the same number of `target=chart` requests as before (one per symbol: the ticker and SPY for the risk panel), and no `429` or failed requests.
+  2. Reload the same ticker within 5 minutes: the chart request is not repeated (cache), and the page loads at the same speed as before.
+  3. The price chart and the header quote look exactly as before (the chart limit did not change).
+  4. With site data blocked or in a private window, the page still loads and works; the journal just does not persist.
 
 - [ ] **6.5: STOP.** Report. Proposed commit: `git add frontend/src/hooks/useJournal.js frontend/src/pages/TickerPage.jsx && git commit -m "Record and score signal calls on the stock page"`.
 
@@ -1169,6 +1176,8 @@ This step changes only strings and the tests that pin them. No logic, no layout.
 - Create: `frontend/src/lib/copy.test.js`
 - Modify: `frontend/src/components/HowItReads.jsx` (use `copy.reads.signalBody`)
 - Modify: `frontend/src/pages/TickerPage.jsx` (error string from `copy.error`)
+
+- [ ] **7.0: Also in this step: the header quote label.** The strip says "Last daily close" next to the price, but while the market is open that price is intraday (the forming bar). Add a key `quoteLabel` to `copy.js` and use it in `VerdictStrip.jsx`: "Latest price (market open)" while the quote's bar is still forming and "Last daily close" otherwise. `useQuote`/`quoteFromBars` need to pass through whether the last bar is `partial` (the source already flags it); add a view-level test for both labels before changing the component.
 
 - [ ] **7.1: Write the failing test** `frontend/src/lib/copy.test.js`
 
