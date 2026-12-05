@@ -10,6 +10,14 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-30-honest-signal-design.md` (approved). **Fixtures:** `data/signal_cases.json` (21 cases, 4 sweeps).
 
+## Process rules
+
+- Stop after each step and report. Do not start the next step on your own.
+- Only an explicit "go" or "approved" from the user starts the next step.
+- "resume" or "continue" means orient and report where things stand. It does not mean proceed.
+- Work done ahead of approval stays uncommitted until the user has reviewed it.
+- No push and no merge unless the user asks.
+
 ## Global Constraints
 
 - Branch `signal/honest-rule`. **No iOS work. No push. No merge.**
