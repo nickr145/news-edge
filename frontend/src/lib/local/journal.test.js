@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { predict, priceFeatures } from './analytics'
-import { independentScored, loadJournal, matches, pastCalls, recordCall, saveJournal, scoreEntries } from './journal'
+import { JOURNAL_BARS, independentScored, loadJournal, matches, pastCalls, recordCall, saveJournal, scoreEntries } from './journal'
 
 const day = (i) => `2026-02-${String(i + 1).padStart(2, '0')}`
 const bar = (date, close) => ({ timestamp: `${date}T14:30:00.000Z`, close })
@@ -141,6 +141,27 @@ describe('scoring', () => {
     const entries = [call({ lastBarDay: '2026-02-10', horizon: 5 })]
     expect(scoreEntries(entries, 'AAPL', thru)).toBe(entries)
   })
+
+  it('a call 200 bars back resolves with the last 400 bars, and stays unscored with only the last 90 (why the journal fetches its own)', () => {
+    const d = (i) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10)
+    const all = Array.from({ length: 500 }, (_, i) => bar(d(i), 100 + i))
+    const entries = [call({ lastBarDay: d(300), day: d(300) })] // 200 bars before the end; resolving bar is 195 back
+    expect(scoreEntries(entries, 'AAPL', all.slice(-90))).toBe(entries)
+    const [e] = scoreEntries(entries, 'AAPL', all.slice(-400))
+    expect(e.result.resolvedDay).toBe(d(305))
+  })
+
+  it('a call older than the 400 bars the journal loads stays unscored, rather than being scored against a wrong bar', () => {
+    const d = (i) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10)
+    const all = Array.from({ length: 500 }, (_, i) => bar(d(i), 100 + i))
+    const entries = [call({ lastBarDay: d(50), day: d(50) })] // 450 bars back: before the first loaded bar (d(100))
+    expect(scoreEntries(entries, 'AAPL', all.slice(-JOURNAL_BARS))).toBe(entries)
+    expect(scoreEntries([call({ lastBarDay: d(100), day: d(100) })], 'AAPL', all.slice(-JOURNAL_BARS))[0].result.resolvedDay).toBe(d(105)) // the oldest loaded bar scores
+  })
+
+  it('JOURNAL_BARS covers at least a year of trading days', () => {
+    expect(JOURNAL_BARS).toBeGreaterThanOrEqual(250)
+  })
 })
 
 describe('independent calls and the summary', () => {
@@ -199,5 +220,28 @@ describe('storage', () => {
     expect(loadJournal(store('{"a":1}'))).toEqual([])
     expect(loadJournal(store('[1,null,{"ticker":"AAPL"}]'))).toEqual([{ ticker: 'AAPL' }]) // only objects survive
     expect(() => saveJournal([call()], { setItem() { throw new Error('quota') } })).not.toThrow()
+  })
+  it('with no storage given, reads and writes the global localStorage', () => {
+    const s = store()
+    const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: s })
+    try {
+      saveJournal([call()])
+      expect(loadJournal()).toEqual([call()])
+      expect(loadJournal(store())).toEqual([]) // and a store that is passed wins over the global
+    } finally {
+      if (real) Object.defineProperty(globalThis, 'localStorage', real); else delete globalThis.localStorage
+    }
+  })
+
+  it('never throws when merely touching localStorage throws (site data blocked)', () => {
+    const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError') } })
+    try {
+      expect(loadJournal()).toEqual([])
+      expect(() => saveJournal([call()])).not.toThrow()
+    } finally {
+      if (real) Object.defineProperty(globalThis, 'localStorage', real); else delete globalThis.localStorage
+    }
   })
 })

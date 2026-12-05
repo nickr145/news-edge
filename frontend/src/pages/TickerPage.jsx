@@ -7,6 +7,7 @@ import RiskPanel from '../components/RiskPanel'
 import SentimentPanel from '../components/SentimentPanel'
 import VerdictStrip from '../components/VerdictStrip'
 import { TICKERS } from '../data/tickers'
+import { useJournal } from '../hooks/useJournal'
 import { useWatchlist } from '../hooks/useWatchlist'
 import { api } from '../lib/api'
 import { quoteFromBars } from '../lib/format'
@@ -28,6 +29,7 @@ export default function TickerPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [predicting, setPredicting] = useState(false)
+  const journal = useJournal(ticker)
 
   const dedupeArticles = (items) => {
     const seen = new Set()
@@ -91,6 +93,7 @@ export default function TickerPage() {
       const queued = await api.post(`/api/predict/${ticker}/sync`, { horizon_days: horizonDays })
       if (id !== predictionRequest.current) return
       setPrediction({ ...queued.data, horizonDays }) // remember what was asked, the dropdown may change later
+      journal.record(queued.data)
       setError(null)
     } catch {
       if (id === predictionRequest.current) setError('Prediction failed. Please try again.')
@@ -161,6 +164,7 @@ export default function TickerPage() {
               predicting={predicting}
               horizonDays={horizonDays}
               onHorizonChange={setHorizonDays}
+              pastCalls={journal.summary}
             />
             <RiskPanel risk={risk} />
           </aside>

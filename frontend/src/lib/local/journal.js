@@ -3,17 +3,19 @@
 import { SIGNAL_CONSTANTS as K } from './signal'
 
 const KEY = 'ne.journal.v1'
+export const JOURNAL_BARS = 400 // bars the page asks for when scoring: a slice of history it already cached
 const CHANCE = { RISE: K.CHANCE_RISE, FALL: K.CHANCE_FALL, STABLE: K.CHANCE_STABLE }
 
-export function loadJournal(storage = globalThis.localStorage) {
+// `storage` is read inside the try: browsers can throw on merely touching `localStorage` (site data blocked).
+export function loadJournal(storage) {
   try {
-    const v = JSON.parse(storage.getItem(KEY) || '[]')
+    const v = JSON.parse((storage ?? globalThis.localStorage).getItem(KEY) || '[]')
     return Array.isArray(v) ? v.filter((e) => e && typeof e === 'object') : []
   } catch { return [] }
 }
 
-export function saveJournal(entries, storage = globalThis.localStorage) {
-  try { storage.setItem(KEY, JSON.stringify(entries)) } catch { /* private mode or quota: the journal is a convenience */ }
+export function saveJournal(entries, storage) {
+  try { (storage ?? globalThis.localStorage).setItem(KEY, JSON.stringify(entries)) } catch { /* private mode or quota: the journal is a convenience */ }
 }
 
 /**

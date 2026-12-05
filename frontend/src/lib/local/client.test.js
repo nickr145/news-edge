@@ -66,6 +66,13 @@ describe('bars', () => {
     const { data } = await api.get('/api/price/AAPL/bars', { params: { limit: 10 } })
     expect(data.map((b) => b.close)).toEqual([1, 3])
   })
+  it('limit only slices: 400 on a 300-bar history returns all 300, 30 returns the last 30', async () => {
+    const closes = Array.from({ length: 300 }, (_, i) => 100 + i)
+    const stamps = closes.map((_, i) => 1735689600 + i * 86400)
+    const { api } = make({ chart: { body: chart(closes, stamps) } })
+    expect((await api.get('/api/price/AAPL/bars', { params: { limit: 400 } })).data).toHaveLength(300)
+    expect((await api.get('/api/price/AAPL/bars', { params: { limit: 30 } })).data.map((b) => b.close)).toEqual(closes.slice(-30))
+  })
   it('falls back Yahoo -> Nasdaq -> cache -> error', async () => {
     const storage = memStorage()
     const a = createLocalApi({ fetchImpl: net({ chart: { status: 500 }, nasdaq: { body: nasdaqJSON } }), storage, now: () => NOW })
