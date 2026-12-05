@@ -115,7 +115,7 @@ label: Stable -> none; < 0.45 weak; < 0.70 moderate; else strong
 
 **RSI** never changes the verdict. Above 70 adds `overbought`, below 30 adds `oversold`.
 
-Output: the existing fields plus `strength`, `strength_label`, `votes: {sentiment, price}`, `sentiment_weight`, `agreement`, `rsi_note`, `price_lookback_bars` (L), `price_return` (r, a fraction), `price_typical_move` (sigma * sqrt(L), a fraction), and `__model: { version: 'rule_v3' }` (kept under `feature_importances`, where the card already looked for it). The route also returns `events` (the deduplicated event count the weight was computed from), `lean` (signed), `price_only_strength` (what price alone would give: the same rule run again with the news removed, not a second copy of the formula; null without a price vote), and, for the journal, `price_daily_sigma`, `last_bar_day` and `last_close` (the date and close of the last **completed** bar). `confidence` is removed. The shared cases check every one of these fields.
+Output: the existing fields plus `strength`, `strength_label`, `votes: {sentiment, price}`, `sentiment_weight`, `agreement`, `rsi_note`, `price_lookback_bars` (L), `price_return` (r, a fraction), `price_typical_move` (sigma * sqrt(L), a fraction), and `__model: { version: 'rule_v3' }` (kept under `feature_importances`, where the card already looked for it). The route also returns `events` (the deduplicated event count the weight was computed from), `lean` (signed), `price_only_strength` and `price_only_call` (what price alone would give: the same rule run again with the news removed, not a second copy of the formula; both null without a price vote), and, for the journal, `price_daily_sigma`, `last_bar_day` and `last_close` (the date and close of the last **completed** bar). `confidence` is removed. The shared cases check the rule's own fields (`recommendation`, `strength`, `strength_label`, `votes`, `sentiment_weight`, `agreement`, `rsi_note` and the three price fields); `price_only_strength` and `price_only_call` are checked by a test that re-runs the rule without the news.
 
 ### Constants (one block, all guesses)
 
@@ -129,6 +129,8 @@ VOL_WINDOW 60         MIN_BARS 30
 ONE_INPUT_CAP 0.60    CAP_FULL_EVIDENCE 0.50
 THRESHOLD 0.25        MODERATE 0.45         STRONG 0.70       VOTE_FLOOR 0.10
 RSI_HIGH 70           RSI_LOW 30
+// explanation
+EXPLAIN_SAME 0.02     (strengths this close, with and without the news, count as the same)
 // journal
 JOURNAL_MIN_CALLS 20  BAND_SIGMA 0.5
 CHANCE_RISE 0.309     CHANCE_FALL 0.309     CHANCE_STABLE 0.383
@@ -141,6 +143,7 @@ They live in one exported object and are mirrored in `data/signal_cases.json`, s
 - With one input only, the lean is that single vote and a price move of 0.5 sigma already crosses the threshold. The cap keeps it at "moderate" at most, and the `one_input` label says why.
 - News sentiment often follows price, so the two votes are **not independent**. "Same direction" is therefore not confirmation, and the UI says so.
 - **The price vote is not market-relative.** It is the ticker's own trend scaled by its own volatility. In a broad rally most tickers will lean up, and in a selloff most will lean down, so a lean says nothing about whether a stock will do better or worse than the market.
+- **Known behavior: neutral news dilutes price.** With typical event counts the evidence weight w is close to 1 (35 events give 0.92), and a news vote of 0 still enters the lean as `(w*0 + p) / (1 + w)`, which roughly halves the price vote. A price vote therefore needs about 0.5 to reach the 0.25 threshold and give a call. On 2026-12-05, 13 of 48 ticker and horizon combinations (16 tickers, 1, 5 and 14 days) had price alone say Rise or Fall and the full rule say Stable, 11 of them with a news vote smaller than 0.1 in size. The card says so ("News changed the call") instead of hiding it.
 - The 0.25 threshold, 0.20 scale, 0.60 cap and lookbacks are unvalidated. The backtester should tune them.
 
 ## Copy (what the user sees)
@@ -156,6 +159,7 @@ The data keeps `RISE` / `FALL` / `STABLE`; only the words shown change.
 - **Signal card ("Signal inputs"):**
   - News sentiment row: always show the raw signal and the event count next to the vote, so the vote is never the only number. Example: "Signal +0.213 from 62 events · vote +0.60". When the vote is 0 because the signal sits in the dead zone (0 to 0.09), say so: "Signal +0.062 from 38 events · within typical range (vote 0)". That way a zero vote does not look like missing data. With no events: "No recent news (no vote)". Tooltip: "News counts for events / (events + 3) of a price vote, so a few headlines count for little." The row is context, not the headline of the card.
   - Price trend vote, with context, e.g. "10-day return -2.1%, usual size of a 10-day move ±3.4%".
+  - What the news did (shown only when it changed something): compare the rule with and without the news, verdict first, then strength. A different verdict: "News changed the call" with both verdicts and strengths. The same verdict with the strength more than `EXPLAIN_SAME` apart: lowered (news opposes, or is within its typical range, or agrees but is weaker) or raised. Within `EXPLAIN_SAME` (compared in thousandths, the precision strength is rounded to): nothing is shown, or "News and price point the same way." when they agree.
   - Direction row: "Same direction" / "Opposite directions" / "One input". Under it: "News often follows price, so matching isn't independent confirmation."
   - RSI note when set ("Overbought: moves may reverse" / "Oversold: moves may reverse").
   - Not enough data (no votes): "Not enough price history or news to show a lean."

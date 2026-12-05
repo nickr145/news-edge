@@ -143,4 +143,12 @@ describe('price_only_strength: what price alone would give', () => {
     expect(named('news_and_price_conflict').price_only_strength).toBe(0.6)
     expect(named('high_evidence_news_flat_price')).toMatchObject({ price_only_strength: 0, strength: 0.465 })
   })
+
+  it('price_only_call is the verdict of that same news-free run, and null without a price vote', () => {
+    for (const c of cases.cases) {
+      const out = signalRule(toArgs(c.input))
+      const withoutNews = signalRule({ ...toArgs(c.input), events: 0, signal: 0 })
+      expect(out.price_only_call, c.name).toBe(out.votes.price === null ? null : withoutNews.recommendation)
+    }
+  })
 })

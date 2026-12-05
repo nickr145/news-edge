@@ -16,6 +16,7 @@
   "MODERATE": 0.45,
   "STRONG": 0.7,
   "VOTE_FLOOR": 0.1,
+  "EXPLAIN_SAME": 0.02,
   "RSI_HIGH": 70,
   "RSI_LOW": 30,
   "JOURNAL_MIN_CALLS": 20,

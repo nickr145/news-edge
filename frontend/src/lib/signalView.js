@@ -5,18 +5,22 @@ import { copy } from './copy'
 
 const TONE = { RISE: 'rise', FALL: 'fall', STABLE: 'stable' }
 const clamp01 = (x) => Math.max(0, Math.min(1, Number(x) || 0))
-const SAME = 0.02 // strengths closer than this count as unchanged
 
-/** Why the strength is what it is, compared with what price alone would give (`price_only_strength`, from the rule). */
+/**
+ * What the news did to the call, from the rule run with and without it (`price_only_call` and `price_only_strength`):
+ * a different verdict comes first, then the strength. 'quiet' means the same verdict and the same strength.
+ */
 export function explainKind(p) {
   if (!p) return 'empty'
   const s = p.votes?.sentiment, pr = p.votes?.price
   if (s == null && pr == null) return 'no_data'
   if (s == null || pr == null) return 'one_input'
+  if (p.recommendation !== p.price_only_call) return 'verdict_changed'
   const delta = p.strength - p.price_only_strength
-  if (Math.abs(delta) <= SAME) return p.agreement === 'same' ? 'same_direction' : 'unchanged'
+  // in thousandths: strengths are rounded to 3 places, so a gap of 0.020 must not depend on float noise
+  if (Math.round(Math.abs(delta) * 1000) <= Math.round(K.EXPLAIN_SAME * 1000)) return p.agreement === 'same' ? 'same_direction' : 'quiet'
   if (delta > 0) return 'raised'
-  return p.agreement === 'opposite' ? 'opposite' : p.agreement === 'neutral' ? 'quiet' : 'weaker'
+  return p.agreement === 'opposite' ? 'opposite' : p.agreement === 'neutral' ? 'diluted' : 'weaker'
 }
 
 function newsRow(p) {
@@ -57,7 +61,7 @@ export function signalView(p, { predicting = false } = {}) {
     agreementText: copy.agreement[p.agreement],
     agreementNote: p.agreement === 'same' ? copy.agreementNote : '',
     explainKind: kind,
-    explanation: copy.explain[kind]({ strength: p.strength, priceOnly: priceOnlyStrength, cap: K.ONE_INPUT_CAP }),
+    explanation: copy.explain[kind]({ strength: p.strength, priceOnly: priceOnlyStrength, call: p.recommendation, priceOnlyCall: p.price_only_call, cap: K.ONE_INPUT_CAP }),
     priceOnlyStrength,
     rsiText: p.rsi_note ? copy.rsi[p.rsi_note] : null
   }

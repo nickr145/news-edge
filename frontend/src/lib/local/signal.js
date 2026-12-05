@@ -7,6 +7,7 @@ export const SIGNAL_CONSTANTS = {
   ONE_INPUT_CAP: 0.60, CAP_FULL_EVIDENCE: 0.5,
   THRESHOLD: 0.25, MODERATE: 0.45, STRONG: 0.70, VOTE_FLOOR: 0.10,
   RSI_HIGH: 70, RSI_LOW: 30,
+  EXPLAIN_SAME: 0.02,
   JOURNAL_MIN_CALLS: 20, BAND_SIGMA: 0.5, CHANCE_RISE: 0.309, CHANCE_FALL: 0.309, CHANCE_STABLE: 0.383
 }
 const K = SIGNAL_CONSTANTS
@@ -77,11 +78,12 @@ function evaluate({ horizonDays, signal, events, closes, rsi }) {
 }
 
 /**
- * The signal, plus `price_only_strength`: what price alone would give. It is the same rule run again with the news
- * removed (not a second copy of the formula), so the two can never drift apart. null without a price vote.
+ * The signal, plus what price alone would give: `price_only_strength` and `price_only_call`. It is the same rule run
+ * again with the news removed (not a second copy of the formula), so the two can never drift apart. null without a
+ * price vote.
  */
 export function signalRule(args) {
   const out = evaluate(args)
-  const priceOnly = out.votes.price === null ? null : args.events > 0 ? evaluate({ ...args, events: 0, signal: 0 }).strength : out.strength
-  return { ...out, price_only_strength: priceOnly }
+  const alone = out.votes.price === null ? null : args.events > 0 ? evaluate({ ...args, events: 0, signal: 0 }) : out
+  return { ...out, price_only_strength: alone && alone.strength, price_only_call: alone && alone.recommendation }
 }
