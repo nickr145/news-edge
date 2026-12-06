@@ -29,7 +29,7 @@ function Inputs({ importances }) {
   const rows = Object.keys(INPUT_FORMAT).filter((k) => Number.isFinite(Number(importances[k])))
   return (
     <div className="drivers">
-      <div className="drivers-title">Inputs <span title="The rule uses news sentiment and the price trend; the rest is shown for context">(context, not all used)</span></div>
+      <div className="drivers-title">Inputs <span title={copy.inputsTooltip}>(context, not all used)</span></div>
       <div className="kv">
         {rows.map((k) => (
           <div key={k} className="kv-row">

@@ -126,6 +126,28 @@ describe('signalView', () => {
     expect(explainKind(null)).toBe('empty')
   })
 
+  it('the strength line shows the cut-off strength for a lean and nothing but the setting for no clear lean', () => {
+    for (const c of cases.cases) {
+      const v = signalView(prediction(c)), out = rule(c)
+      if (out.recommendation === 'STABLE') expect(v.strengthText, c.name).toBe(`(${c.input.horizon_days}-day setting)`)
+      else expect(v.strengthText, c.name).toBe(`${copy.strengthWord[out.strength_label]} · ${cut2(out.strength)} (${c.input.horizon_days}-day setting)`)
+      expect(v.strengthText, c.name).not.toMatch(/^[ ·]|[ ·]$|· \(/)
+    }
+  })
+
+  it('RSI never feeds the rule: any RSI gives the same call, strength, votes and agreement, and only the note changes', () => {
+    for (const c of cases.cases) {
+      const args = { horizonDays: c.input.horizon_days, signal: c.input.signal, events: c.input.events, closes: c.input.closes }
+      const base = signalRule({ ...args, rsi: 50 })
+      for (const rsi of [0, 10, 29.9, 30, 50, 70, 70.1, 90, 100]) {
+        const out = signalRule({ ...args, rsi })
+        const { rsi_note, ...rest } = out, { rsi_note: _n, ...baseRest } = base
+        expect(rest, `${c.name} rsi ${rsi}`).toEqual(baseRest)
+        expect(rsi_note, `${c.name} rsi ${rsi}`).toBe(rsi > K.RSI_HIGH ? 'overbought' : rsi < K.RSI_LOW ? 'oversold' : null)
+      }
+    }
+  })
+
   it('shows the RSI note only when there is one', () => {
     expect(signalView(prediction(byName('overbought_note_only'))).rsiText).toBe(copy.rsi.overbought)
     expect(signalView(prediction(byName('news_and_price_agree'))).rsiText).toBeNull()

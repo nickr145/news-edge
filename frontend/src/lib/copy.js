@@ -10,7 +10,7 @@ export const copy = {
   verdict: { RISE: 'Leans up', FALL: 'Leans down', STABLE: 'No clear lean' },
   arrow: { RISE: '▲', FALL: '▼', STABLE: '–' },
   strengthWord: { weak: 'Weak lean', moderate: 'Moderate lean', strong: 'Strong lean', none: '' },
-  strengthLine: ({ label, horizon }) => (label ? `${label} (${horizon}-day setting)` : `(${horizon}-day setting)`),
+  strengthLine: ({ label, horizon, strength }) => (label ? `${label} · ${cut2(strength)} (${horizon}-day setting)` : `(${horizon}-day setting)`), // a lean shows its strength; no clear lean shows none
   strengthNote: 'Strength is how far the inputs lean, not a probability.',
   meterLabel: (strength) => `Lean strength ${cut2(strength)} of 1`,
   quoteLabel: { open: 'Latest price (market open)', closed: 'Last daily close' },
@@ -28,7 +28,7 @@ export const copy = {
     none: 'No recent news (no vote)',
     active: ({ signal, events, vote }) => `Signal ${s3(signal)} from ${plural(events, 'event')} · vote ${signedCut2(vote)}`,
     quiet: ({ signal, events }) => `Signal ${s3(signal)} from ${plural(events, 'event')} · within typical range (vote 0)`,
-    tooltip: 'News counts for events / (events + 3) of a price vote, scaled by how far its vote is from neutral, so a few headlines or a quiet reading count for little.'
+    tooltip: 'News counts for events / (events + 3) of a price vote, scaled by how far its vote is from neutral, so a few headlines or a quiet reading count for little. The vote compares the signal with typical news tone, which skews slightly positive (a signal from 0 to +0.09 votes 0), so a mildly negative reading can still be a below-typical vote.'
   },
   price: {
     none: 'Not enough price history (needs 30 days)',
@@ -43,7 +43,8 @@ export const copy = {
     none: 'No inputs'
   },
   agreementNote: "News often follows price, so matching isn't independent confirmation.",
-  rsi: { overbought: 'Overbought: moves may reverse', oversold: 'Oversold: moves may reverse' },
+  rsi: { overbought: 'RSI above 70 (overbought by convention)', oversold: 'RSI below 30 (oversold by convention)' },
+  inputsTooltip: 'The rule uses news sentiment and the price trend; the rest is shown for context. The price trend is the return over the last 5 trading days for the 1-day setting, 10 for the 5-day setting and 28 for the 14-day setting.',
   explain: {
     opposite: ({ strength, priceOnly }) => `News and price point opposite ways, so the lean is weaker. Price alone would give ${cut2(priceOnly)}; with news the strength is ${cut2(strength)}.`,
     verdict_changed: ({ strength, priceOnly, call, priceOnlyCall }) => `News changed the call. Price alone would give ${copy.verdict[priceOnlyCall]} (strength ${cut2(priceOnly)}); with news it is ${copy.verdict[call]} (strength ${cut2(strength)}).`,
@@ -55,9 +56,9 @@ export const copy = {
     no_data: () => 'Not enough price history or news to show a lean.',
     empty: () => null
   },
-  ruleLine: 'Rule-based lean, not a forecast. It does not know about the market.',
+  ruleLine: "Rule-based lean, not a forecast. It uses only this stock's recent price moves and news.",
   pastCallsTitle: 'Past calls, checked against price',
   pastCalls: ({ matched, total, chance }) => `Past calls: ${matched} of ${total} matched; chance alone gives about ${chance}`,
-  pastCallsTooltip: 'Feedback, not proof. With a few dozen calls this is within what luck produces. The chance figure assumes no drift, so it is approximate.',
-  reads: { signalBody: 'Each stock gets a lean (up, down or no clear lean) for a 1, 5 or 14-day setting, with the inputs behind it.' }
+  pastCallsTooltip: 'Feedback, not proof. Small samples are noisy, and the chance figure assumes no drift, so it is approximate.',
+  reads: { signalBody: 'Each stock gets a lean (up, down or no clear lean) for a 1, 5 or 14-day setting, with the inputs behind it. Price alone caps strength at 0.60; only news that agrees with the price can lift it higher.' }
 }

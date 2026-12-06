@@ -52,7 +52,7 @@ const hits = (source, filename) => userVisibleStrings(source, filename).filter((
 
 // Every hit that is allowed, with the reason. A hit is the exact string in a file; anything else fails the scan.
 const ALLOWED = [
-  { file: 'lib/copy.js', text: 'Rule-based lean, not a forecast. It does not know about the market.', why: 'approved wording that denies the word: the rule line says the lean is not a forecast' },
+  { file: 'lib/copy.js', text: "Rule-based lean, not a forecast. It uses only this stock's recent price moves and news.", why: 'approved wording that denies the word: the rule line says the lean is not a forecast' },
   { file: 'pages/TickerPage.jsx', text: '/api/predict/', why: 'internal API route; the spec keeps /api/predict/... and onPredict as they are' },
 ]
 

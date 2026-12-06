@@ -72,7 +72,7 @@ describe('the strength and the votes print through cut2, everywhere', () => {
   it('the meter label, the explanation lines, the cap note and the vote in the news row', () => {
     expect(copy.meterLabel(0.699)).toContain('0.69')
     expect(copy.meterLabel(0.249)).toContain('0.24')
-    expect(copy.strengthLine({ label: 'Weak lean', horizon: 5, strength: 0.249 })).toBe('Weak lean (5-day setting)') // the line carries no number; the meter label and the explanation lines do
+    expect(copy.strengthLine({ label: 'Weak lean', horizon: 5, strength: 0.249 })).toBe('Weak lean · 0.24 (5-day setting)') // cut off, not rounded
     for (const kind of ['opposite', 'diluted', 'raised']) {
       const text = copy.explain[kind]({ strength: 0.249, priceOnly: 0.699 })
       expect(text, kind).toContain('0.24'); expect(text, kind).toContain('0.69')

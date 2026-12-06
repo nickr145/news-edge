@@ -232,6 +232,7 @@ describe('the final wording reaches the screen', () => {
     for (const text of [copy.strengthNote, copy.verdict[p.recommendation], copy.strengthWord[p.strength_label]]) expect(s, text).toContain(esc(text))
     const c = card(p, { pastCalls: { matched: 11, total: 24, chance: 8 } })
     for (const text of [copy.ruleLine, copy.button.again, copy.rowDirection, copy.pastCalls({ matched: 11, total: 24, chance: 8 }), copy.pastCallsTooltip, copy.news.tooltip]) expect(c, text).toContain(esc(text))
+    expect(c).toContain(`title="${esc(copy.inputsTooltip)}"`) // on the Inputs heading
     expect(card(null)).toContain(esc(copy.cardEmpty))
     expect(card(null)).toContain(esc(copy.button.idle))
     expect(strip(null)).toContain(esc(copy.stripEmpty))
