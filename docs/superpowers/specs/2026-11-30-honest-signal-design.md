@@ -163,6 +163,8 @@ They live in one exported object and are mirrored in `data/signal_cases.json`, s
 
 The data keeps `RISE` / `FALL` / `STABLE`; only the words shown change.
 
+**Displayed numbers are cut off, not rounded.** Every strength and every vote shown (the meter's screen-reader label, the explanation lines, the vote in the news row) goes through one helper, `cut2` in `format.js`, which cuts the stored 3-place value off at two decimals on integer thousandths. A strength of 0.699 shows "0.69", a Stable 0.249 shows "0.24", and a vote of -0.099 shows "-0.09", never "-0.10": a shown number is never on the other side of a threshold, or of the vote floor, from the stored one. The raw signal (three decimals), the price return and the typical move (percentages) are not strengths or votes and print as before.
+
 - **Verdict strip:**
   - Word: "Leans up ▲" / "Leans down ▼" / "No clear lean" (a dash).
   - Next to it: "Weak lean", "Moderate lean" or "Strong lean", then "(5-day setting)". For "No clear lean" show only "(5-day setting)".

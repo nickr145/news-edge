@@ -73,7 +73,7 @@ describe('signal card', () => {
     const p = prediction(byName('conflict_that_still_ends_in_a_verdict'))
     const html = card(p)
     expect(html).toContain('0.60')
-    expect(html).toContain('0.54')
+    expect(html).toContain('0.53') // 0.539, cut off at two decimals
     expect(html).toContain(esc(signalView(p).explanation))
   })
 

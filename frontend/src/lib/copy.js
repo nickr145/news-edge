@@ -1,6 +1,5 @@
-import { signed } from './format'
+import { cut2, signed, signedCut2 } from './format'
 
-const s2 = (n) => signed(Number(n), 2)
 const s3 = (n) => signed(Number(n), 3)
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -11,9 +10,9 @@ export const copy = {
   verdict: { RISE: 'Rise', FALL: 'Fall', STABLE: 'Stable' },
   arrow: { RISE: '▲', FALL: '▼', STABLE: '–' },
   strengthWord: { weak: 'weak', moderate: 'moderate', strong: 'strong', none: '' },
-  strengthLine: ({ label, horizon, strength }) => `Strength ${strength.toFixed(2)}${label ? ` (${label})` : ''} · ${horizon}-day`,
+  strengthLine: ({ label, horizon, strength }) => `Strength ${cut2(strength)}${label ? ` (${label})` : ''} · ${horizon}-day`,
   strengthNote: '',
-  meterLabel: (strength) => `Strength ${strength.toFixed(2)} of 1`,
+  meterLabel: (strength) => `Strength ${cut2(strength)} of 1`,
   quoteLabel: { open: 'Latest price (market open)', closed: 'Last daily close' },
   stripEmpty: 'No signal yet. Run a prediction.', // LEGACY
   stripCalculating: 'Calculating the signal…',
@@ -27,7 +26,7 @@ export const copy = {
   rowEmpty: '—',
   news: {
     none: 'No recent news (no vote)',
-    active: ({ signal, events, vote }) => `Signal ${s3(signal)}, ${plural(events, 'event')}, vote ${s2(vote)}`,
+    active: ({ signal, events, vote }) => `Signal ${s3(signal)}, ${plural(events, 'event')}, vote ${signedCut2(vote)}`,
     quiet: ({ signal, events }) => `Signal ${s3(signal)}, ${plural(events, 'event')}, vote 0`,
     tooltip: ''
   },
@@ -39,13 +38,13 @@ export const copy = {
   agreementNote: '',
   rsi: { overbought: 'RSI above 70', oversold: 'RSI below 30' },
   explain: {
-    opposite: ({ strength, priceOnly }) => `News opposes the price trend. Price alone: ${priceOnly.toFixed(2)}. With news: ${strength.toFixed(2)}.`,
-    verdict_changed: ({ strength, priceOnly, call, priceOnlyCall }) => `News changed the call. Price alone: ${copy.verdict[priceOnlyCall]} ${priceOnly.toFixed(2)}. With news: ${copy.verdict[call]} ${strength.toFixed(2)}.`,
-    diluted: ({ strength, priceOnly }) => `News is within its typical range. Price alone: ${priceOnly.toFixed(2)}. With news: ${strength.toFixed(2)}.`,
-    raised: ({ strength, priceOnly }) => `News adds to the price trend. Price alone: ${priceOnly.toFixed(2)}. With news: ${strength.toFixed(2)}.`,
+    opposite: ({ strength, priceOnly }) => `News opposes the price trend. Price alone: ${cut2(priceOnly)}. With news: ${cut2(strength)}.`,
+    verdict_changed: ({ strength, priceOnly, call, priceOnlyCall }) => `News changed the call. Price alone: ${copy.verdict[priceOnlyCall]} ${cut2(priceOnly)}. With news: ${copy.verdict[call]} ${cut2(strength)}.`,
+    diluted: ({ strength, priceOnly }) => `News is within its typical range. Price alone: ${cut2(priceOnly)}. With news: ${cut2(strength)}.`,
+    raised: ({ strength, priceOnly }) => `News adds to the price trend. Price alone: ${cut2(priceOnly)}. With news: ${cut2(strength)}.`,
     same_direction: () => 'News and price point the same way.',
     quiet: () => null,
-    one_input: ({ cap }) => `Only one input is available, so strength is capped at ${cap.toFixed(2)}.`,
+    one_input: ({ cap }) => `Only one input is available, so strength is capped at ${cut2(cap)}.`,
     no_data: () => 'Not enough price history or news.',
     empty: () => null
   },

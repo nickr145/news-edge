@@ -3,6 +3,7 @@ import cases from '../../../data/signal_cases.json'
 import { predict } from './local/analytics'
 import { SIGNAL_CONSTANTS as K, signalRule } from './local/signal'
 import { copy } from './copy'
+import { cut2 } from './format'
 import { explainKind, signalView } from './signalView'
 
 // A prediction built the way the route builds it, from a fixture's inputs.
@@ -66,8 +67,8 @@ describe('signalView shows the rule\'s numbers, for every fixture', () => {
       }
       if (v.explainKind === 'quiet') expect(v.explanation).toBeNull()
       if (['raised', 'opposite', 'diluted', 'weaker', 'verdict_changed'].includes(v.explainKind)) {
-        expect(v.explanation).toContain(out.price_only_strength.toFixed(2))
-        expect(v.explanation).toContain(out.strength.toFixed(2))
+        expect(v.explanation).toContain(cut2(out.price_only_strength)) // cut off at two decimals, not rounded
+        expect(v.explanation).toContain(cut2(out.strength))
       }
       if (v.explainKind === 'one_input') expect(v.explanation).toContain('0.60')
     })
@@ -92,7 +93,7 @@ describe('signalView', () => {
     expect(v.strength).toBeLessThan(v.priceOnlyStrength)
     expect(v.explainKind).toBe('opposite')
     expect(v.explanation).toContain('0.60')
-    expect(v.explanation).toContain('0.54')
+    expect(v.explanation).toContain('0.53') // 0.539, cut off at two decimals
   })
 
   it('does not explain anything when news changed nothing', () => {
@@ -228,7 +229,7 @@ describe('explainKind: derived from the rule with and without the news, comparin
     expect([v.call, signalRule({ horizonDays: 5, signal: 0, events: 0, closes: flat.input.closes, rsi: 50 }).recommendation]).toEqual(['RISE', 'STABLE'])
     expect(v.explainKind).toBe('verdict_changed')
     expect(v.explanation).toContain(`${copy.verdict.STABLE} 0.00`)
-    expect(v.explanation).toContain(`${copy.verdict.RISE} 0.28`)
+    expect(v.explanation).toContain(`${copy.verdict.RISE} 0.27`)
   })
 
   it('quiet means the same verdict and the same strength with and without the news', () => {
@@ -394,13 +395,13 @@ describe('opposing news under the vote floor that changes the call (pins today\'
   closes[closes.length - 1] = 91.75 // price vote +0.271: price alone is a weak Rise
   const v = signalView(prediction({ ...h5, input: { ...h5.input, closes, signal: -0.0198, events: 1000 } })) // news vote -0.099
 
-  it('today: Rise 0.27 becomes Stable 0.24, the direction row calls the news typical, and the explanation says it changed the call', () => {
+  it('today: Rise 0.27 becomes Stable 0.23 (0.238 cut off), the direction row calls the news typical, and the explanation says it changed the call', () => {
     expect(v.news.vote).toBe(-0.099)
     expect(v.priceOnlyStrength).toBe(0.271)
-    expect([v.word, v.strengthLabel, v.strengthText]).toEqual(['Stable', 'none', 'Strength 0.24 · 5-day'])
+    expect([v.word, v.strengthLabel, v.strengthText]).toEqual(['Stable', 'none', 'Strength 0.23 · 5-day'])
     expect(v.agreement).toBe('neutral')
     expect(v.explainKind).toBe('verdict_changed')
-    expect(v.explanation).toBe('News changed the call. Price alone: Rise 0.27. With news: Stable 0.24.')
+    expect(v.explanation).toBe('News changed the call. Price alone: Rise 0.27. With news: Stable 0.23.')
     // EXPECTED TO CHANGE in Step 7: a verdict change must win over the neutral wording. The row below says the news is
     // unremarkable while the line under it says the news changed the call; the proposed fix is that when explainKind is
     // 'verdict_changed' and the news vote is the small one, the direction row reads copy.agreement.opposite instead.
