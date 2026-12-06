@@ -29,6 +29,48 @@ describe('recording calls', () => {
     expect(recordCall([], prediction({ rule_version: undefined }))[0].ruleVersion).toBeNull() // unknown, so never counted
   })
 
+  it('records the news-free call and the three inputs behind the call, as the prediction carries them', () => {
+    const p = prediction()
+    const [e] = recordCall([], p)
+    expect(e.priceOnlyCall).toBe(p.price_only_call)
+    expect(['RISE', 'FALL', 'STABLE']).toContain(e.priceOnlyCall)
+    expect(e.priceVote).toBe(p.votes.price)
+    expect(e.newsVote).toBe(p.votes.sentiment)
+    expect(e.eventCount).toBe(20)
+    const [x] = recordCall([], prediction({ price_only_call: 'STABLE', votes: { sentiment: 0.4, price: -0.2 }, events: 12 }))
+    expect(x).toMatchObject({ priceOnlyCall: 'STABLE', priceVote: -0.2, newsVote: 0.4, eventCount: 12 })
+  })
+
+  it('keeps a vote or an event count of zero as zero, not as missing', () => {
+    const [e] = recordCall([], prediction({ votes: { sentiment: 0, price: 0 }, events: 0 }))
+    expect(e).toMatchObject({ priceVote: 0, newsVote: 0, eventCount: 0 })
+  })
+
+  it('stores null for whatever the prediction lacks: no news vote, no votes at all, no news-free call, no event count', () => {
+    expect(recordCall([], prediction({ votes: { sentiment: null, price: 0.5 } }))[0]).toMatchObject({ newsVote: null, priceVote: 0.5 })
+    expect(recordCall([], prediction({ votes: { price: 0.3 } }))[0]).toMatchObject({ newsVote: null, priceVote: 0.3 })
+    expect(recordCall([], prediction({ votes: undefined }))[0]).toMatchObject({ newsVote: null, priceVote: null })
+    expect(recordCall([], prediction({ price_only_call: undefined }))[0].priceOnlyCall).toBeNull()
+    expect(recordCall([], prediction({ events: undefined }))[0].eventCount).toBeNull()
+    const bare = recordCall([], prediction({ price_only_call: undefined, votes: undefined, events: undefined }))
+    expect(bare).toHaveLength(1) // still recorded: these fields are extra, the call can be scored without them
+    expect(bare[0]).toMatchObject({ priceOnlyCall: null, priceVote: null, newsVote: null, eventCount: null })
+  })
+
+  it('a rerun on the same bar replaces the news-free call and the inputs with the newer ones', () => {
+    const first = recordCall([], prediction({ price_only_call: 'RISE', votes: { sentiment: 0.1, price: 0.5 }, events: 5 }))
+    const next = recordCall(first, prediction({ price_only_call: 'STABLE', votes: { sentiment: -0.6, price: 0.1 }, events: 9 }))
+    expect(next).toHaveLength(1)
+    expect(next[0]).toMatchObject({ priceOnlyCall: 'STABLE', priceVote: 0.1, newsVote: -0.6, eventCount: 9 })
+  })
+
+  it('scoring keeps the news-free call and the inputs on the resolved entry', () => {
+    const entries = recordCall([], prediction({ price_only_call: 'FALL', votes: { sentiment: 0.2, price: -0.4 }, events: 7, last_close: 100, last_bar_day: day(0), price_daily_sigma: 0.01 }))
+    const [e] = scoreEntries(entries, 'AAPL', barsFrom([100, 101, 102, 103, 104, 106]))
+    expect(e.result).toBeDefined()
+    expect(e).toMatchObject({ priceOnlyCall: 'FALL', priceVote: -0.4, newsVote: 0.2, eventCount: 7 })
+  })
+
   it('a rerun under a newer rule on the same bar replaces the older entry instead of sitting beside it', () => {
     const old = recordCall([], prediction({ rule_version: 'rule_v3' }))
     const next = recordCall(old, prediction())
@@ -202,6 +244,15 @@ describe('independent calls and the summary', () => {
     expect(pastCalls(others)).toBeNull()                       // 35 scored calls, none from this rule
     expect(pastCalls([...calls(19, { ruleVersion: RULE_VERSION }), ...others])).toBeNull() // 19 current + 35 others is still under 20
     expect(independentScored(others)).toEqual([])
+  })
+
+  it('entries without the news-free call or the inputs (saved before they existed) count in the track record like any other', () => {
+    const bare = (k) => scored(0, { ticker: `T${k}` })                                                      // no priceOnlyCall, priceVote, newsVote or eventCount
+    const full = (k) => scored(0, { ticker: `U${k}`, priceOnlyCall: 'STABLE', priceVote: 0.1, newsVote: 0.5, eventCount: 12 })
+    const nulls = (k) => scored(0, { ticker: `V${k}`, priceOnlyCall: null, priceVote: null, newsVote: null, eventCount: null })
+    const mix = [...Array.from({ length: 7 }, (_, k) => bare(k)), ...Array.from({ length: 7 }, (_, k) => full(k)), ...Array.from({ length: 6 }, (_, k) => nulls(k))]
+    expect(pastCalls(mix)).toMatchObject({ total: 20 })
+    expect(independentScored(mix)).toHaveLength(20)
   })
 
   it('shows nothing below 20 scored calls, including an empty or half-written journal; shows from exactly 20', () => {

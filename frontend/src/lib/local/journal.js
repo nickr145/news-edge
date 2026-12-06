@@ -28,7 +28,10 @@ export function recordCall(entries, p) {
   const entry = {
     ticker: p.ticker, horizon: p.horizon_days, day: String(p.predicted_at).slice(0, 10), call: p.recommendation, lean: p.lean,
     lastBarDay: p.last_bar_day, lastClose: p.last_close, sigma: p.price_daily_sigma,
-    ruleVersion: p.rule_version ?? null // which rule made the call; only calls by the current rule count in the track record
+    ruleVersion: p.rule_version ?? null, // which rule made the call; only calls by the current rule count in the track record
+    // What the call was made from, so the call without news can later be scored against the same outcome. Each is null
+    // when the prediction lacks it (entries saved before these fields existed have none); a vote of 0 stays 0.
+    priceOnlyCall: p.price_only_call ?? null, priceVote: p.votes?.price ?? null, newsVote: p.votes?.sentiment ?? null, eventCount: p.events ?? null
   }
   const same = (e) => e.ticker === entry.ticker && e.horizon === entry.horizon && e.lastBarDay === entry.lastBarDay
   return [...entries.filter((e) => !same(e)), entry]

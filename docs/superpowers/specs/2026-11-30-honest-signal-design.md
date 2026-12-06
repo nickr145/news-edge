@@ -193,10 +193,10 @@ New module `frontend/src/lib/local/journal.js`; `localStorage` key `ne.journal.v
 **Record** (on each signal run), one per ticker, horizon and **last bar** (a rerun overwrites). A run on a weekend or holiday sees the same last bar as the run before it, so it overwrites that entry instead of adding a duplicate; the next trading day's bar starts a new entry. `day` is the date of the latest run:
 
 ```
-{ ticker, horizon, day, call, lean, lastBarDay, lastClose, sigma, ruleVersion }
+{ ticker, horizon, day, call, lean, lastBarDay, lastClose, sigma, ruleVersion, priceOnlyCall, priceVote, newsVote, eventCount }
 ```
 
-`sigma` is the daily volatility used for the call, so scoring needs no later data about the call itself. `lastClose` is the close on `lastBarDay`. `ruleVersion` is the version string of the rule that made the call (`RULE_VERSION` in `signal.js`, `rule_v4` now); the rule returns it as `rule_version` and the journal saves it. A rerun on the same bar under a newer rule replaces the older entry.
+`sigma` is the daily volatility used for the call, so scoring needs no later data about the call itself. `lastClose` is the close on `lastBarDay`. `ruleVersion` is the version string of the rule that made the call (`RULE_VERSION` in `signal.js`, `rule_v4` now); the rule returns it as `rule_version` and the journal saves it. A rerun on the same bar under a newer rule replaces the older entry. `priceOnlyCall` is the call the rule makes with no news (the prediction's `price_only_call`), and `priceVote`, `newsVote` and `eventCount` are the votes and the event count the call was made from, so the news-free call can later be scored against the same outcomes. Each is null when the prediction lacks it, a vote of 0 stays 0, and an entry without them (saved before they existed) is scored and counted exactly like any other. They do not change the rule, so they do not change `ruleVersion`.
 
 **Score** an entry once the ticker's bars include the close `horizon` bars after `lastBarDay`. Bars are counted, not calendar days: a 1-day call made on a Friday resolves with Monday's close. The scoring return is
 
