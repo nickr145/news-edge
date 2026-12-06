@@ -5,11 +5,12 @@ Derived from the spec (docs/superpowers/specs/2026-11-30-honest-signal-design.md
 without reading frontend/src/lib/signalView.js. It sits on scripts/signal_reference.py: the call with news is the rule's
 output, and the call without news is the same rule run with no events and a zero signal.
 
-Checked against the app on 48 live predictions (16 tickers x 1, 5 and 14 days, taken 2026-12-06 at b400fd8): verdict,
-strength, agreement label and explainKind all matched, zero mismatches; its kinds for the 25 cases also match the KIND
-map in frontend/src/lib/signalView.test.js. The snapshot (inputs plus the app's outputs) is
+Checked against the app on 48 live predictions (16 tickers x 1, 5 and 14 days) three times, zero mismatches each: rule_v4
+at b400fd8 (taken 2026-12-06 02:36Z), then rule_v5 on a replay of those same inputs and on a fresh snapshot (2026-12-06
+15:31Z). Fields compared: verdict, strength, strength label, agreement label, both votes, explainKind and the direction-row
+text. Its kinds for the 25 cases also match the KIND map in frontend/src/lib/signalView.test.js. The snapshot (inputs plus the app's outputs) is
 not kept in the repo; to repeat the check, build a JSON file of {"rows": [{"input": {horizon_days, signal, events,
-closes, rsi}, "app": {recommendation, strength, agreement, explainKind}}]} from the app's predict path and run:
+closes, rsi}, "app": {recommendation, strength, agreement, explainKind, agreementText (optional)}}]} from the app's predict path and run:
   python3 scripts/explain_reference.py check snapshot.json      # exit status 1 on any mismatch
 List the kind for every case in the cases file:
   python3 scripts/explain_reference.py cases [path/to/signal_cases.json]
@@ -24,6 +25,10 @@ Kinds, in the order they are tried:
   opposite         same verdict, strength down by more than EXPLAIN_SAME, news against the price vote
   diluted          same verdict, strength down by more than EXPLAIN_SAME, news too small to count as a vote
 Agreeing news (labels same and weaker) can never lower a call, so there is no kind for it.
+
+The direction row's text (agreement_text) is here too, so the interim card strings have a second source. A neutral label
+(either vote under VOTE_FLOOR, 0.10) has three wordings, by which vote is small: news, price, or both. None of them says
+the news is ignored.
 """
 import json
 import os
@@ -33,6 +38,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import signal_reference as R
 
 EXPLAIN_SAME = 0.02
+AGREEMENT_TEXT = {'same': 'same', 'weaker': 'same, news weaker', 'opposite': 'opposite', 'one_input': 'one input', 'none': 'none'}
+NEUTRAL_TEXT = {'news': 'News is within its typical range', 'price': 'Price move is within its typical range',
+                'both': 'News and price are both within their typical range'}
+
+
+def neutral_variant(o):
+    """Which vote is under the floor, for a neutral label: 'news', 'price' or 'both'."""
+    news_small = abs(o['votes']['sentiment']) < R.C['VOTE_FLOOR']
+    price_small = abs(o['votes']['price']) < R.C['VOTE_FLOOR']
+    return 'both' if news_small and price_small else 'news' if news_small else 'price'
+
+
+def agreement_text(o):
+    return NEUTRAL_TEXT[neutral_variant(o)] if o['agreement'] == 'neutral' else AGREEMENT_TEXT[o['agreement']]
 
 
 def explain_kind(o, alone):
@@ -48,7 +67,7 @@ def explain_kind(o, alone):
     return 'opposite' if o['agreement'] == 'opposite' else 'diluted'
 
 
-def kind_for(inp, mode='b'):
+def kind_for(inp, mode='c'):
     """The kind for one case-shaped input {horizon_days, signal, events, closes, rsi}."""
     o = R.evaluate(inp['horizon_days'], inp['signal'], inp['events'], inp['closes'], inp['rsi'], mode)
     alone = R.evaluate(inp['horizon_days'], 0, 0, inp['closes'], inp['rsi'], mode)
@@ -62,8 +81,8 @@ def check(path):
     for r in rows:
         kind, o = kind_for(r['input'])
         a = r['app']
-        got = (o['recommendation'], o['strength'], o['agreement'], kind)
-        want = (a['recommendation'], a['strength'], a['agreement'], a['explainKind'])
+        got = (o['recommendation'], o['strength'], o['agreement'], kind, agreement_text(o))
+        want = (a['recommendation'], a['strength'], a['agreement'], a['explainKind'], a.get('agreementText', got[4]))  # the text only when the snapshot has it
         if got[0] != want[0] or abs(got[1] - want[1]) > 1e-9 or got[2:] != want[2:]:
             bad += 1; print('MISMATCH', r.get('t'), r.get('h'), got, want)
     print(f'explain reference vs {path}: mismatches = {bad}  ({len(rows)} predictions)')

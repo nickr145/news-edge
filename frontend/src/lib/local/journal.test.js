@@ -239,7 +239,7 @@ describe('independent calls and the summary', () => {
   it('counts only calls made by the current rule: older versions, other versions and unversioned entries are kept but not counted', () => {
     const calls = (n, over) => Array.from({ length: n }, (_, k) => scored(0, { ticker: `T${k}${over.ruleVersion}`, ...over }))
     const current = calls(20, { ruleVersion: RULE_VERSION })
-    const others = [...calls(15, { ruleVersion: 'rule_v3' }), ...calls(15, { ruleVersion: undefined }), ...calls(5, { ruleVersion: 'rule_v5' })]
+    const others = [...calls(15, { ruleVersion: 'rule_v3' }), ...calls(15, { ruleVersion: undefined }), ...calls(5, { ruleVersion: 'rule_v99' })]
     expect(pastCalls([...current, ...others])).toMatchObject({ total: 20 })
     expect(pastCalls(others)).toBeNull()                       // 35 scored calls, none from this rule
     expect(pastCalls([...calls(19, { ruleVersion: RULE_VERSION }), ...others])).toBeNull() // 19 current + 35 others is still under 20

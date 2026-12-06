@@ -306,6 +306,28 @@ describe('the weaker-agreeing state and the dilution state', () => {
     expect([...seen].every((k) => typeof copy.explain[k] === 'function')).toBe(true) // every kind that can occur has copy
   })
 
+  it('"raised" needs a news vote at or above the floor: sub-floor news never adds to a call, over event counts 0 to 200', () => {
+    const counts = [...Array.from({ length: 21 }, (_, i) => i), 25, 30, 40, 50, 75, 100, 150, 200]
+    const signals = []
+    for (let sg = -0.4; sg <= 0.6 + 1e-9; sg += 0.02) signals.push(sg)
+    for (let sg = -0.1; sg <= 0.2 + 1e-9; sg += 0.005) signals.push(sg) // finer around the dead zone and the floor
+    let raised = 0, subFloor = 0
+    for (const c of cases.cases) {
+      for (const events of counts) {
+        for (const signal of signals) {
+          const p = prediction({ ...c, input: { ...c.input, signal, events } })
+          const vote = p.votes.sentiment
+          if (vote != null && Math.abs(vote) < K.VOTE_FLOOR) subFloor++
+          if (explainKind(p) !== 'raised') continue
+          raised++
+          expect(Math.abs(vote), `${c.name} events ${events} signal ${signal.toFixed(3)}`).toBeGreaterThanOrEqual(K.VOTE_FLOOR)
+        }
+      }
+    }
+    expect(raised).toBeGreaterThan(200)     // the property was exercised
+    expect(subFloor).toBeGreaterThan(5000)  // and so were the sub-floor votes it rules out
+  })
+
   it('"diluted" is still reachable: tiny opposing news (below the vote floor) takes a little off a price call', () => {
     const v = run(-0.0198, 1000) // news vote -0.099, price vote +0.636
     expect(v.agreement).toBe('neutral')
@@ -314,3 +336,54 @@ describe('the weaker-agreeing state and the dilution state', () => {
   })
 })
 
+
+describe('the direction row for a neutral label says which vote is small, and never claims the news is ignored', () => {
+  const h5 = byName('horizon_5_day')                // price vote +0.636
+  const flat = byName('high_evidence_news_flat_price') // price vote 0
+  const text = (base, signal, events) => signalView(prediction({ ...base, input: { ...base.input, signal, events } }))
+
+  it('news small: "News is within its typical range"', () => {
+    const v = text(h5, 0.05, 20) // news vote 0, price vote +0.636
+    expect(v.agreement).toBe('neutral')
+    expect(v.agreementText).toBe('News is within its typical range')
+  })
+
+  it('price small: the price move is within its typical range, while the news has a real vote', () => {
+    const v = text(flat, 0.45, 20) // news vote +1, price vote 0
+    expect(v.agreement).toBe('neutral')
+    expect(v.agreementText).toBe('Price move is within its typical range')
+  })
+
+  it('both small: says so for both', () => {
+    const v = text(flat, 0.05, 20) // news vote 0, price vote 0
+    expect(v.agreement).toBe('neutral')
+    expect(v.agreementText).toBe('News and price are both within their typical range')
+  })
+
+  it('picks the wording from the votes against the floor, not from the label alone', () => {
+    const below = text(h5, -0.0199, 20)  // news vote -0.0995, under the floor
+    expect(below.agreementText).toBe(copy.agreement.neutral.news)
+    expect(text(flat, 0.0901, 20).agreementText).toBe(copy.agreement.neutral.both) // vote 0.005 and a flat price
+  })
+
+  it('no wording says the news is ignored or that there is one input; the other labels keep their words', () => {
+    expect(Object.keys(copy.agreement.neutral).sort()).toEqual(['both', 'news', 'price'])
+    for (const t of Object.values(copy.agreement.neutral)) {
+      expect(t).not.toMatch(/ignor|one input|no news|disregard/i)
+    }
+    expect(copy.agreement.same).toBe('same')
+    expect(copy.agreement.weaker).toBe('same, news weaker')
+    expect(copy.agreement.opposite).toBe('opposite')
+    expect(copy.agreement.one_input).toBe('one input')
+    expect(text(h5, 0.16, 20).agreementText).toBe('same, news weaker')
+  })
+
+  it('every neutral prediction in the fixtures gets one of the three wordings, and one-vote predictions are not neutral', () => {
+    const words = new Set(Object.values(copy.agreement.neutral))
+    for (const c of cases.cases) {
+      const v = signalView(prediction(c))
+      if (v.agreement === 'neutral') expect(words.has(v.agreementText), c.name).toBe(true)
+      else expect(words.has(v.agreementText), c.name).toBe(false)
+    }
+  })
+})

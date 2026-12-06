@@ -167,14 +167,14 @@ describe('endpoints', () => {
     expect(t.points[1].bucket.slice(0, 10)).toBe('2026-11-11')
     expect(t.points[1].mean_compound).toBeCloseTo((0.8 - 0.75 * (1 + 0.5 * Math.log(2))) / (1 + (1 + 0.5 * Math.log(2))), 9)
   })
-  it('subscribe is a no-op and predict returns the rule_v4 signal', async () => {
+  it('subscribe is a no-op and predict returns the rule_v5 signal', async () => {
     const closes = Array.from({ length: 40 }, (_, i) => 100 + i), stamps = closes.map((_, i) => 1767225600 + i * 86400)
     const { api } = make({ search: { body: search(items) }, gnews: 'down', chart: { body: chart(closes, stamps) } })
     expect((await api.post('/api/news/subscribe/AAPL', null, { params: {} })).data.ok).toBe(true)
     const { data: p } = await api.post('/api/predict/AAPL/sync', { horizon_days: 14 })
     expect(p.horizon_days).toBe(14)
     expect(['RISE', 'STABLE', 'FALL']).toContain(p.recommendation)
-    expect(p.feature_importances.__model.version).toBe('rule_v4')
+    expect(p.feature_importances.__model.version).toBe('rule_v5')
     expect(typeof p.strength).toBe('number')
     expect(p.confidence).toBeUndefined()
     expect(p.last_bar_day).toMatch(/^\d{4}-\d{2}-\d{2}$/)

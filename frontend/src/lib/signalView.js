@@ -25,6 +25,12 @@ export function explainKind(p) {
   return p.agreement === 'opposite' ? 'opposite' : 'diluted'
 }
 
+// A neutral label means a vote under the floor; which one decides the wording, so the row never implies the news is ignored.
+function neutralReason(p) {
+  const news = Math.abs(p.votes?.sentiment) < K.VOTE_FLOOR, price = Math.abs(p.votes?.price) < K.VOTE_FLOOR
+  return news && price ? 'both' : news ? 'news' : 'price'
+}
+
 function newsRow(p) {
   const vote = p.votes?.sentiment
   if (vote == null) return { state: 'none', vote: null, text: copy.news.none }
@@ -60,7 +66,7 @@ export function signalView(p, { predicting = false } = {}) {
     news: newsRow(p),
     price: priceRow(p),
     agreement: p.agreement,
-    agreementText: copy.agreement[p.agreement],
+    agreementText: p.agreement === 'neutral' ? copy.agreement.neutral[neutralReason(p)] : copy.agreement[p.agreement],
     agreementNote: AGREES.has(p.agreement) ? copy.agreementNote : '',
     explainKind: kind,
     explanation: copy.explain[kind]({ strength: p.strength, priceOnly: priceOnlyStrength, call: p.recommendation, priceOnlyCall: p.price_only_call, cap: K.ONE_INPUT_CAP }),

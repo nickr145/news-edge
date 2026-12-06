@@ -1,5 +1,5 @@
 {
- "version": "rule_v4",
+ "version": "rule_v5",
  "tolerance": 0.001,
  "constants": {
   "SENT_BIAS": 0.09,
@@ -2001,7 +2001,7 @@
  "sweeps": [
   {
    "name": "cap_has_no_cliff",
-   "note": "One article, strong price rise: sweeping the sentiment signal across the old |w*s| = 0.10 cliff (signal 0.17) must not jump",
+   "note": "One article, strong price rise: the cap lift starts where the agreeing evidence w*s reaches 0.10 (signal 0.17 with one event), and sweeping the sentiment signal across that point must not jump",
    "base_case": "price_only_calm_ticker_rises",
    "fixed": {
     "events": 1
@@ -2051,22 +2051,22 @@
     0.6,
     0.6,
     0.6,
-    0.61,
-    0.62,
-    0.63,
-    0.64,
-    0.65,
-    0.66,
-    0.67,
-    0.68,
-    0.69,
-    0.7,
-    0.71
+    0.6,
+    0.6,
+    0.6,
+    0.6,
+    0.6,
+    0.6,
+    0.6,
+    0.6,
+    0.612,
+    0.625,
+    0.637
    ]
   },
   {
    "name": "agreeing_news_never_weakens",
-   "note": "Moderate price rise, 20 events: strength must not fall as the sentiment signal strengthens. Neutral news (signals 0 to 0.09) leaves the price-only 0.60; weaker agreeing news lifts it to the price vote 0.64; news stronger than the price vote lifts it further. Only the opposing signal at -0.02 is below.",
+   "note": "Moderate price rise, 20 events: strength must not fall as the sentiment signal strengthens. Neutral news (signals 0 to 0.09) and a news vote under the 0.10 floor (signal 0.10 and 0.11) leave the price-only 0.60; weaker agreeing news above the floor lifts it toward the price vote 0.64; news stronger than the price vote lifts it further. Only the opposing signal at -0.02 is below.",
    "base_case": "horizon_5_day",
    "fixed": {
     "events": 20
@@ -2109,8 +2109,8 @@
     0.6,
     0.6,
     0.6,
-    0.635,
-    0.636,
+    0.6,
+    0.63,
     0.636,
     0.636,
     0.636,
@@ -2255,7 +2255,7 @@
   },
   {
    "name": "weaker_agreeing_news_never_lowers_strength_above_the_cap",
-   "note": "Strong price fall (vote -0.87), 20 events: as agreeing news strengthens from neutral, through weaker than the price vote, to stronger, strength never falls. Above the 0.60 cap is where a plain floor at the price-only strength would still fall, so this sweep covers it.",
+   "note": "Strong price fall (vote -0.87), 20 events: as agreeing news strengthens from neutral, through weaker than the price vote, to stronger, strength never falls. A news vote under the 0.10 floor (signals -0.02) leaves the price-only 0.60; above it the cap lifts. Above the 0.60 cap is where a plain floor at the price-only strength would still fall, so this sweep covers it.",
    "base_case": "horizon_14_day",
    "fixed": {
     "events": 20
@@ -2296,10 +2296,10 @@
    ],
    "expected": [
     0.6,
-    0.67,
-    0.739,
-    0.809,
-    0.871,
+    0.6,
+    0.674,
+    0.761,
+    0.848,
     0.871,
     0.871,
     0.871,

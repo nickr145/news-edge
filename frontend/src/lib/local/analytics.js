@@ -123,7 +123,7 @@ export function priceFeatures(bars) {
 }
 
 /**
- * The on-device signal (rule_v4, see signal.js and the spec). `signal` is the recency-weighted sentiment over the chosen
+ * The on-device signal (rule_v5, see signal.js and the spec). `signal` is the recency-weighted sentiment over the chosen
  * horizon, `events` the deduplicated event count in that window, `closes` the daily closes (oldest first).
  */
 export function predict({ ticker, horizonDays, signal, events, closes, lastBarDay, ewma1d, ewma7d, sentimentVolatility, articleVolume24h, price, now = new Date() }) {

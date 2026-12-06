@@ -11,13 +11,13 @@ const near = (actual, expected, path) => {
 }
 const EPS = 1e-9
 
-describe('rule_v4 against the shared fixtures', () => {
+describe('rule_v5 against the shared fixtures', () => {
   it('constants equal the shared file', () => {
     expect(SIGNAL_CONSTANTS).toEqual(cases.constants)
   })
 
-  it('the rule version is rule_v4, equals the shared file, and every result carries it', () => {
-    expect(RULE_VERSION).toBe('rule_v4')
+  it('the rule version is rule_v5, equals the shared file, and every result carries it', () => {
+    expect(RULE_VERSION).toBe('rule_v5')
     expect(cases.version).toBe(RULE_VERSION)
     for (const c of cases.cases) expect(signalRule(toArgs(c.input)).rule_version, c.name).toBe(RULE_VERSION)
   })
@@ -49,7 +49,7 @@ describe('rule_v4 against the shared fixtures', () => {
   }
 })
 
-describe('rule_v4 properties', () => {
+describe('rule_v5 properties', () => {
   it('news alone never exceeds the lone-input cap, however strong or well covered', () => {
     const short = cases.cases.find((c) => c.name === 'not_enough_data').input.closes
     for (const events of [1, 3, 10, 20, 100, 1000]) {
@@ -94,7 +94,7 @@ describe('rule_v4 properties', () => {
   })
 })
 
-describe('rule_v4 boundaries', () => {
+describe('rule_v5 boundaries', () => {
   const calm = cases.cases.find((c) => c.name === 'price_only_calm_ticker_rises').input.closes // 65 bars
   const priceVoteOf = (horizonDays, closes) => signalRule({ horizonDays, signal: 0, events: 0, closes, rsi: 50 }).votes.price
 
@@ -197,7 +197,8 @@ describe('news weight: neutral news is ignored, agreeing news never lowers a cal
         const { s, w } = sentimentVote(signal, events)
         const p = priceVote(14, c.input.closes).p
         const out = signalRule({ ...toArgs(c.input), events, signal })
-        const cap = K.ONE_INPUT_CAP + (1 - K.ONE_INPUT_CAP) * Math.min(1, (w * Math.abs(s)) / K.CAP_FULL_EVIDENCE)
+        const lift = Math.max(0, Math.min(1, (w * Math.abs(s) - K.VOTE_FLOOR) / (K.CAP_FULL_EVIDENCE - K.VOTE_FLOOR))) // starts at the vote floor
+        const cap = K.ONE_INPUT_CAP + (1 - K.ONE_INPUT_CAP) * lift
         expect(out.strength, `events ${events} signal ${signal}`).toBeCloseTo(Math.min(Math.abs(p), cap), 3)
       }
     }
@@ -214,18 +215,20 @@ describe('the agreement label uses the comparison the rule uses', () => {
     for (const v of s.values) points.push({ where: `${s.name} @ ${v}`, input: { ...base, ...s.fixed, [s.vary]: v } })
   }
 
-  it('says "weaker" exactly when the floor branch applies: same sign, and |news vote| < |price vote|', () => {
-    let weaker = 0
+  it('says "weaker" exactly when the floor branch applies (same sign, |news vote| < |price vote|) and the news vote is at or above the floor', () => {
+    let weaker = 0, belowFloor = 0
     for (const { where, input } of points) {
       const out = signalRule(toArgs(input))
       const { s } = sentimentVote(input.signal, input.events)
       const pv = priceVote(input.horizon_days, input.closes)
       if (s == null || !pv) { expect(out.agreement, where).toMatch(/^(one_input|none)$/); continue }
       const floorBranch = s * pv.p > 0 && Math.abs(s) < Math.abs(pv.p)
-      expect(out.agreement === 'weaker', where).toBe(floorBranch)
-      if (floorBranch) weaker++
+      expect(out.agreement === 'weaker', where).toBe(floorBranch && Math.abs(s) >= K.VOTE_FLOOR)
+      if (floorBranch && Math.abs(s) >= K.VOTE_FLOOR) weaker++
+      if (floorBranch && Math.abs(s) < K.VOTE_FLOOR) { belowFloor++; expect(out.agreement, where).toBe('neutral') }
     }
-    expect(weaker).toBeGreaterThan(5) // the property was exercised, not vacuous
+    expect(weaker).toBeGreaterThan(5)     // the property was exercised, not vacuous
+    expect(belowFloor).toBeGreaterThan(0) // including the floor-branch points whose news vote is under the floor
   })
 
   it('and the rest of the label follows the same unweighted votes: same, opposite, or neutral below the vote floor', () => {
@@ -236,8 +239,18 @@ describe('the agreement label uses the comparison the rule uses', () => {
       if (s == null || !pv || out.agreement === 'weaker') continue
       const p = pv.p
       const want = Math.abs(s) < K.VOTE_FLOOR || Math.abs(p) < K.VOTE_FLOOR ? 'neutral' : s * p > 0 ? 'same' : 'opposite'
-      expect(out.agreement, where).toBe(want)
+      expect(out.agreement, where).toBe(want) // a vote under the floor is neutral, checked before "weaker"
+      if (Math.abs(s) < K.VOTE_FLOOR) expect(out.agreement, where).toBe('neutral')
     }
+  })
+
+  it('a news vote just under the floor is neutral and just over it is "weaker", on the same price vote', () => {
+    const c = cases.cases.find((x) => x.name === 'horizon_14_day').input // price vote -0.871
+    const at = (signal) => ({ ...signalRule(toArgs({ ...c, events: 30, signal })), s: sentimentVote(signal, 30).s })
+    expect(at(-0.0199)).toMatchObject({ agreement: 'neutral' })
+    expect(Math.abs(at(-0.0199).s)).toBeLessThan(K.VOTE_FLOOR)
+    expect(at(-0.0201)).toMatchObject({ agreement: 'weaker' })
+    expect(Math.abs(at(-0.0201).s)).toBeGreaterThanOrEqual(K.VOTE_FLOOR)
   })
 
   it('judges the unweighted votes, so thin opposing news is still "opposite", and a tie is "same", not "weaker"', () => {
@@ -258,8 +271,8 @@ describe('the agreement label uses the comparison the rule uses', () => {
           const { s } = sentimentVote(signal, events)
           const pv = priceVote(c.input.horizon_days, c.input.closes)
           if (!pv) continue
-          const want = s * pv.p > 0 && Math.abs(s) < Math.abs(pv.p) ? 'weaker'
-            : Math.abs(s) < K.VOTE_FLOOR || Math.abs(pv.p) < K.VOTE_FLOOR ? 'neutral' : s * pv.p > 0 ? 'same' : 'opposite'
+          const want = Math.abs(s) < K.VOTE_FLOOR || Math.abs(pv.p) < K.VOTE_FLOOR ? 'neutral'
+            : s * pv.p > 0 && Math.abs(s) < Math.abs(pv.p) ? 'weaker' : s * pv.p > 0 ? 'same' : 'opposite'
           expect(out.agreement, `${c.name} events ${events} signal ${signal.toFixed(2)}`).toBe(want)
         }
       }
@@ -269,9 +282,82 @@ describe('the agreement label uses the comparison the rule uses', () => {
   it('on the floor branch the strength is the price vote limited by the cap, and never below the price-only strength', () => {
     for (const { where, input } of points) {
       const out = signalRule(toArgs(input))
-      if (out.agreement !== 'weaker') continue
+      const { s } = sentimentVote(input.signal, input.events)
+      const pv = priceVote(input.horizon_days, input.closes)
+      if (s == null || !pv || !(s * pv.p > 0 && Math.abs(s) < Math.abs(pv.p))) continue // the floor branch, whatever it is labelled
       expect(out.strength, where).toBeGreaterThanOrEqual(out.price_only_strength - EPS)
     }
   })
 })
 
+
+describe('rule_v5: agreeing news lifts the cap only above the vote floor', () => {
+  const K = SIGNAL_CONSTANTS
+  const priced = cases.cases.filter((c) => signalRule(toArgs(c.input)).votes.price)
+  const alone = (c) => signalRule({ ...toArgs(c.input), events: 0, signal: 0 })
+
+  it('same-side news below the floor leaves the strength equal to the price-only strength, at every event count', () => {
+    let tested = 0
+    for (const c of priced) {
+      const p = priceVote(c.input.horizon_days, c.input.closes).p
+      // signals whose news vote has the price vote's sign and a size under the floor (0.1): 0.09 to 0.11, or -0.02 to 0
+      const signals = []
+      for (let k = 1; k <= 19; k++) signals.push(p > 0 ? SIGNAL_CONSTANTS.SENT_BIAS + k * 0.001 : -k * 0.001)
+      for (const events of [1, 2, 3, 5, 10, 20, 50, 100, 200]) {
+        for (const signal of signals) {
+          const { s } = sentimentVote(signal, events)
+          if (!(Math.abs(s) < Math.abs(p) && Math.abs(s) < K.VOTE_FLOOR && s * p > 0)) continue // the floor branch with a vote under the floor
+          const out = signalRule({ ...toArgs(c.input), events, signal })
+          expect(out.strength, `${c.name} events ${events} signal ${signal}`).toBe(alone(c).strength)
+          expect(out.recommendation).toBe(alone(c).recommendation)
+          tested++
+        }
+      }
+    }
+    expect(tested).toBeGreaterThan(500)
+  })
+
+  it('the cap lift starts at the vote floor: the same strong price vote, with the news vote on each side of it', () => {
+    const c = cases.cases.find((x) => x.name === 'horizon_14_day').input // price vote -0.871, 20 events: w = 0.870
+    const strength = (signal) => signalRule(toArgs({ ...c, events: 20, signal })).strength
+    expect(strength(-0.02)).toBe(0.6)    // news vote -0.10: w*s = 0.087, under the floor, so no lift
+    expect(strength(-0.04)).toBe(0.674)  // news vote -0.20: w*s = 0.174, lift (0.174 - 0.10) / 0.40 of the way to 1.0
+    expect(strength(-0.06)).toBe(0.761)
+  })
+
+  it('with no agreeing news (neutral or opposing), the lean is exactly what rule_v4 gave', () => {
+    const cap = (agreeing) => K.ONE_INPUT_CAP + (1 - K.ONE_INPUT_CAP) * Math.min(1, agreeing / K.CAP_FULL_EVIDENCE) // the old cap
+    let tested = 0
+    for (const c of priced) {
+      const p = priceVote(c.input.horizon_days, c.input.closes).p
+      for (const events of [1, 3, 10, 30, 200]) {
+        for (let signal = -0.6; signal <= 0.9 + 1e-9; signal += 0.01) {
+          const { s, w } = sentimentVote(signal, events)
+          const m = w * Math.abs(s), lean0 = (m * s + p) / (1 + m)
+          const agreeing = Math.max(0, Math.sign(lean0) * w * s)
+          if (agreeing !== 0) continue
+          const old = Math.max(-cap(0), Math.min(cap(0), lean0))
+          expect(signalRule({ ...toArgs(c.input), events, signal }).lean, `${c.name} events ${events} signal ${signal.toFixed(2)}`).toBeCloseTo(old, 3)
+          tested++
+        }
+      }
+    }
+    expect(tested).toBeGreaterThan(1000)
+  })
+
+  it('continuity: a 0.001 step in the news vote moves the lean by at most 0.001, across the start of the lift too', () => {
+    let steps = 0
+    for (const c of priced) {
+      for (const events of [1, 5, 30, 300]) {
+        let prev = null
+        for (let k = -300; k <= 1250; k++) { // signals -0.06 to 0.25 in steps of 0.0002: a news vote step of 0.001
+          const signal = k * 0.0002
+          const { lean } = signalRule({ ...toArgs(c.input), events, signal })
+          if (prev !== null) { expect(Math.abs(lean - prev), `${c.name} events ${events} signal ${signal.toFixed(4)}`).toBeLessThanOrEqual(0.001 + EPS); steps++ }
+          prev = lean
+        }
+      }
+    }
+    expect(steps).toBeGreaterThan(50000)
+  })
+})

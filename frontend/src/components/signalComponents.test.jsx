@@ -85,6 +85,17 @@ describe('signal card', () => {
     clean(html)
   })
 
+  it('a neutral direction row names the small vote on the card: news, price, or both', () => {
+    const h5 = byName('horizon_5_day'), flat = byName('high_evidence_news_flat_price')
+    const withNews = (c, signal) => prediction({ ...c, input: { ...c.input, signal, events: 20 } })
+    for (const [p, text] of [[withNews(h5, 0.05), 'News is within its typical range'], [withNews(flat, 0.45), 'Price move is within its typical range'], [withNews(flat, 0.05), 'News and price are both within their typical range']]) {
+      const html = card(p)
+      expect(html).toContain(esc(text))
+      expect(html).not.toContain('one input neutral')
+      clean(html)
+    }
+  })
+
   it('shows nothing for past calls until there is a summary, and no gap or placeholder in its place', () => {
     const p = prediction(byName('news_and_price_agree'))
     const without = card(p, { pastCalls: null })
