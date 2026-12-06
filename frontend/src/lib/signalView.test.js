@@ -392,22 +392,82 @@ describe('the direction row for a neutral label says which vote is small, and ne
   })
 })
 
-describe('opposing news under the vote floor that changes the call (pins today\'s card; the direction row is expected to change)', () => {
+describe('opposing news under the vote floor that changes the call: the verdict change wins over the neutral direction wording', () => {
   const h5 = byName('horizon_5_day')
   const closes = h5.input.closes.slice()
   closes[closes.length - 1] = 91.75 // price vote +0.271: price alone is a weak Rise
   const v = signalView(prediction({ ...h5, input: { ...h5.input, closes, signal: -0.0198, events: 1000 } })) // news vote -0.099
 
-  it('today: Rise 0.27 becomes Stable 0.23 (0.238 cut off), the direction row calls the news typical, and the explanation says it changed the call', () => {
+  it('Rise 0.27 becomes Stable 0.23 (0.238 cut off): the direction row says opposite, and the explanation says it changed the call', () => {
     expect(v.news.vote).toBe(-0.099)
     expect(v.priceOnlyStrength).toBe(0.271)
     expect([v.word, v.strengthLabel, v.strengthText]).toEqual(['Stable', 'none', 'Strength 0.23 · 5-day'])
     expect(v.agreement).toBe('neutral')
     expect(v.explainKind).toBe('verdict_changed')
     expect(v.explanation).toBe('News changed the call. Price alone: Rise 0.27. With news: Stable 0.23.')
-    // EXPECTED TO CHANGE in Step 7: a verdict change must win over the neutral wording. The row below says the news is
-    // unremarkable while the line under it says the news changed the call; the proposed fix is that when explainKind is
-    // 'verdict_changed' and the news vote is the small one, the direction row reads copy.agreement.opposite instead.
-    expect(v.agreementText).toBe('News is within its typical range')
+    // A verdict change wins over the neutral wording: the row must not call the news typical while the line under it says
+    // the news changed the call, so when the news vote is the small one the direction row reads "Opposite directions".
+    expect(v.agreementText).toBe(copy.agreement.opposite)
+  })
+})
+
+describe('the verdict change wins over the neutral wording only when the small vote is the news', () => {
+  const flat = byName('flat_price_news_vote_0_70_calls') // price vote 0, news vote +0.70: news calls a flat price
+  const h5 = byName('horizon_5_day')
+
+  it('a flat price with a large news vote keeps "Price move is within its typical range"', () => {
+    const v = signalView(prediction(flat))
+    expect(v.explainKind).toBe('verdict_changed')
+    expect(v.agreement).toBe('neutral')
+    expect(v.agreementText).toBe(copy.agreement.neutral.price)
+  })
+
+  it('over a grid of signals, event counts and weak price votes, a sub-floor opposing news vote that changes the call reads "Opposite directions"', () => {
+    let changed = 0, kept = 0
+    for (const last of [91.75, 91.9, 92.1, 92.3]) { // price votes of about +0.2 to +0.35: weak Rises
+      const closes = h5.input.closes.slice(); closes[closes.length - 1] = last
+      for (const events of [5, 30, 100, 1000]) {
+        for (let signal = -0.3; signal <= 0.5 + 1e-9; signal += 0.0025) {
+          const v = signalView(prediction({ ...h5, input: { ...h5.input, closes, signal, events } }))
+          if (v.agreement !== 'neutral') continue
+          const small = Math.abs(v.news.vote) < K.VOTE_FLOOR
+          if (v.explainKind === 'verdict_changed' && small && v.news.vote * v.price.vote < 0) {
+            changed++
+            expect(v.agreementText, `last ${last} events ${events} signal ${signal.toFixed(4)}`).toBe(copy.agreement.opposite)
+          } else if (small) {
+            kept++
+            expect(v.agreementText, `last ${last} events ${events} signal ${signal.toFixed(4)}`).toBe(Math.abs(v.price.vote) < K.VOTE_FLOOR ? copy.agreement.neutral.both : copy.agreement.neutral.news)
+          }
+        }
+      }
+    }
+    expect(changed).toBeGreaterThan(0) // both cases occur on the grid
+    expect(kept).toBeGreaterThan(0)
+  })
+
+  it('a small price vote against a large news vote that changes the call keeps "Price move is within its typical range"', () => {
+    let seen = 0
+    for (const bump of [0.9995, 0.9990, 0.9985, 0.9975]) { // a slightly lower last close: a small negative price vote
+      const closes = flat.input.closes.slice(); closes[closes.length - 1] *= bump
+      const v = signalView(prediction({ ...flat, input: { ...flat.input, closes } }))
+      if (v.explainKind !== 'verdict_changed' || !(v.news.vote > K.VOTE_FLOOR) || !(v.price.vote < 0) || !(Math.abs(v.price.vote) < K.VOTE_FLOOR)) continue
+      seen++
+      expect(v.agreement).toBe('neutral')
+      expect(v.agreementText, `bump ${bump}`).toBe(copy.agreement.neutral.price)
+    }
+    expect(seen).toBeGreaterThan(0)
+  })
+
+  it('small news that only dilutes (the call stays) keeps the neutral wording', () => {
+    const v = signalView(prediction({ ...h5, input: { ...h5.input, signal: -0.0198, events: 1000 } })) // price vote +0.636, news vote -0.099: 0.60 -> 0.5xx, still a call
+    expect(v.explainKind).toBe('diluted')
+    expect(v.agreementText).toBe(copy.agreement.neutral.news)
+  })
+
+  it('if a neutral news vote ever changed the verdict with the same sign as the price vote, it does not claim opposite directions', () => {
+    const p = { recommendation: 'STABLE', price_only_call: 'RISE', strength: 0.2, price_only_strength: 0.3, agreement: 'neutral', votes: { sentiment: 0.05, price: 0.3 }, price_return: 0.01, price_typical_move: 0.02, price_lookback_bars: 5, sentiment_score: 0.1, events: 10, sentiment_weight: 0.7 }
+    const v = signalView(p)
+    expect(v.explainKind).toBe('verdict_changed')
+    expect(v.agreementText).toBe(copy.agreement.neutral.news)
   })
 })

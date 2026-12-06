@@ -31,6 +31,15 @@ function neutralReason(p) {
   return news && price ? 'both' : news ? 'news' : 'price'
 }
 
+// The direction row. A verdict change wins over the neutral wording: opposing news under the vote floor can still turn a weak
+// call into Stable, and the row must not call that news typical while the line under it says it changed the call.
+function agreementTextFor(p, kind) {
+  if (p.agreement !== 'neutral') return copy.agreement[p.agreement]
+  const s = p.votes?.sentiment, pr = p.votes?.price
+  if (kind === 'verdict_changed' && Math.abs(s) < K.VOTE_FLOOR && s * pr < 0) return copy.agreement.opposite
+  return copy.agreement.neutral[neutralReason(p)]
+}
+
 function newsRow(p) {
   const vote = p.votes?.sentiment
   if (vote == null) return { state: 'none', vote: null, text: copy.news.none }
@@ -66,7 +75,7 @@ export function signalView(p, { predicting = false } = {}) {
     news: newsRow(p),
     price: priceRow(p),
     agreement: p.agreement,
-    agreementText: p.agreement === 'neutral' ? copy.agreement.neutral[neutralReason(p)] : copy.agreement[p.agreement],
+    agreementText: agreementTextFor(p, kind),
     agreementNote: AGREES.has(p.agreement) ? copy.agreementNote : '',
     explainKind: kind,
     explanation: copy.explain[kind]({ strength: p.strength, priceOnly: priceOnlyStrength, call: p.recommendation, priceOnlyCall: p.price_only_call, cap: K.ONE_INPUT_CAP }),
