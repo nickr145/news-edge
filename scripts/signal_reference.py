@@ -5,9 +5,14 @@ Why this file exists: the expected values in data/signal_cases.json must come fr
 signal.js, or the shared tests only prove the app agrees with itself. This is written from the spec text, in another
 language, and imports no app code. The earlier reference was a scratch script and was lost; keep this one in the repo.
 
-Three modes, one per rule version it has had to reproduce:
-  c  rule_v5, the rule as the spec now states it (the default). Agreeing news lifts the cap only above the vote floor,
-     and the agreement label checks "neutral" before "weaker".
+Four modes, one per version of the rule it has had to reproduce:
+  d  rule_v5 as the spec now states it (the default). As c, but the strength is rounded to 3 places first and the verdict
+     and the Moderate/Strong label are decided from that stored value, so what is shown can never sit on the other side
+     of a threshold from the call (a lean of 0.2496 is Rise 0.250, not Stable 0.250). Rounding is half up, like the app's.
+  c  rule_v5 as first committed (497b801). Agreeing news lifts the cap only above the vote floor, and the agreement label
+     checks "neutral" before "weaker". Verdict and label come from the unrounded lean. Reproduces 497b801:
+       git show 497b801:data/signal_cases.json > /tmp/v5c_cases.json
+       python3 scripts/signal_reference.py check --mode c /tmp/v5c_cases.json    # prints "mismatches = 0 (25 cases, 7 sweeps)"
   b  rule_v4 (news weight w*|s|, cap lift from zero, "weaker" checked first). Reproduces commit b400fd8:
        git show b400fd8:data/signal_cases.json > /tmp/v4_cases.json
        python3 scripts/signal_reference.py check --mode b /tmp/v4_cases.json     # prints "mismatches = 0 (25 cases, 7 sweeps)"
@@ -17,7 +22,7 @@ Three modes, one per rule version it has had to reproduce:
        python3 scripts/signal_reference.py check --mode a /tmp/old_cases.json     # prints "mismatches = 0"
 
 Check the cases file against the reference (exit status 1 on any mismatch):
-  python3 scripts/signal_reference.py check [--mode a|b|c] [path/to/signal_cases.json]
+  python3 scripts/signal_reference.py check [--mode a|b|c|d] [path/to/signal_cases.json]
 To regenerate the expected values after a rule change, see scripts/gen_signal_fixtures.py.
 """
 import json
@@ -60,7 +65,7 @@ def floor_branch(s, p):
     return s * p > 0 and abs(s) < abs(p)
 
 
-def lean_both(s, p, w, mode='c'):
+def lean_both(s, p, w, mode='d'):
     one = C['ONE_INPUT_CAP']
     if mode == 'a':
         lean0 = (w * s + p) / (1 + w)
@@ -68,21 +73,21 @@ def lean_both(s, p, w, mode='c'):
         m = w * abs(s)                       # news weight: evidence times how far the vote is from neutral
         lean0 = (m * s + p) / (1 + m)
     agreeing = max(0.0, sign(lean0) * w * s)
-    if mode == 'c':   # the lift starts only once the agreeing evidence w*s reaches the vote floor, and is full at CAP_FULL_EVIDENCE
+    if mode in ('c', 'd'):   # the lift starts only once the agreeing evidence w*s reaches the vote floor, and is full at CAP_FULL_EVIDENCE
         lift = clamp((agreeing - C['VOTE_FLOOR']) / (C['CAP_FULL_EVIDENCE'] - C['VOTE_FLOOR']), 0.0, 1.0)
     else:
         lift = min(1.0, agreeing / C['CAP_FULL_EVIDENCE'])
     cap = one + (1 - one) * lift
-    if mode in ('b', 'c') and floor_branch(s, p):
+    if mode in ('b', 'c', 'd') and floor_branch(s, p):
         return sign(p) * min(abs(p), cap)
     return clamp(lean0, -cap, cap)
 
 
-def agreement_label(s, p, w, mode='c'):
+def agreement_label(s, p, w, mode='d'):
     if mode == 'a':   # compared the weighted news vote with the price vote
         return 'neutral' if abs(w * s) < C['VOTE_FLOOR'] or abs(p) < C['VOTE_FLOOR'] else ('same' if w * s * p > 0 else 'opposite')
     small = abs(s) < C['VOTE_FLOOR'] or abs(p) < C['VOTE_FLOOR']
-    if mode == 'c':   # a vote under the floor is neutral first; "weaker" needs the floor branch and a vote at or above the floor
+    if mode in ('c', 'd'):   # a vote under the floor is neutral first; "weaker" needs the floor branch and a vote at or above the floor
         if small: return 'neutral'
         if floor_branch(s, p): return 'weaker'
     else:             # rule_v4: the floor branch decided "weaker" before neutral was looked at
@@ -91,7 +96,12 @@ def agreement_label(s, p, w, mode='c'):
     return 'same' if s * p > 0 else 'opposite'
 
 
-def evaluate(h, signal, events, closes, rsi, mode='c'):
+def round3(x):
+    """Round half up to 3 places, the app's rounding (Math.round(x * 1000) / 1000)."""
+    return math.floor(x * 1000 + 0.5) / 1000
+
+
+def evaluate(h, signal, events, closes, rsi, mode='d'):
     s, w = sentiment_vote(signal, events)
     pv = price_vote(h, closes)
     p = pv['p'] if pv else None
@@ -101,8 +111,9 @@ def evaluate(h, signal, events, closes, rsi, mode='c'):
     elif p is not None: lean, agreement = clamp(p, -one, one), 'one_input'
     elif s is not None: lean, agreement = clamp(w * s, -one, one), 'one_input'
     else: lean, agreement = 0.0, 'none'
-    rec = 'RISE' if lean >= C['THRESHOLD'] else 'FALL' if lean <= -C['THRESHOLD'] else 'STABLE'
-    st = abs(lean)
+    st = round3(abs(lean)) if mode == 'd' else abs(lean)   # d: classify from the stored (rounded) strength
+    if mode == 'd': rec = 'STABLE' if st < C['THRESHOLD'] else 'RISE' if lean > 0 else 'FALL'
+    else: rec = 'RISE' if lean >= C['THRESHOLD'] else 'FALL' if lean <= -C['THRESHOLD'] else 'STABLE'
     label = 'none' if rec == 'STABLE' else 'strong' if st >= C['STRONG'] else 'moderate' if st >= C['MODERATE'] else 'weak'
     return dict(recommendation=rec, strength=st, strength_label=label, votes=dict(sentiment=s, price=p), sentiment_weight=w,
                 agreement=agreement, rsi_note='overbought' if rsi > C['RSI_HIGH'] else 'oversold' if rsi < C['RSI_LOW'] else None,
@@ -110,12 +121,12 @@ def evaluate(h, signal, events, closes, rsi, mode='c'):
                 price_typical_move=pv['typical'] if pv else None, lean=lean)
 
 
-def run_input(inp, mode='c', over=None):
+def run_input(inp, mode='d', over=None):
     i = {**inp, **(over or {})}
     return evaluate(i['horizon_days'], i['signal'], i['events'], i['closes'], i['rsi'], mode)
 
 
-def sweep_values(d, sweep, mode='c'):
+def sweep_values(d, sweep, mode='d'):
     base = next(c for c in d['cases'] if c['name'] == sweep['base_case'])['input']
     out = []
     for v in sweep['values']:
@@ -124,7 +135,7 @@ def sweep_values(d, sweep, mode='c'):
     return out
 
 
-def check(path, mode='c'):
+def check(path, mode='d'):
     d = json.load(open(path))
     tol, bad = d['tolerance'], 0
     close = lambda a, b: (a is None and b is None) or (a is not None and b is not None and abs(a - b) <= tol + 1e-12)
@@ -146,6 +157,6 @@ if __name__ == '__main__':
     args = sys.argv[1:]
     if not args or args[0] != 'check':
         sys.exit(__doc__)
-    mode = args[args.index('--mode') + 1] if '--mode' in args else 'c'
+    mode = args[args.index('--mode') + 1] if '--mode' in args else 'd'
     paths = [a for i, a in enumerate(args[1:], 1) if not a.startswith('--') and args[i - 1] != '--mode']
     sys.exit(1 if check(paths[0] if paths else 'data/signal_cases.json', mode) else 0)

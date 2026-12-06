@@ -387,3 +387,23 @@ describe('the direction row for a neutral label says which vote is small, and ne
     }
   })
 })
+
+describe('opposing news under the vote floor that changes the call (pins today\'s card; the direction row is expected to change)', () => {
+  const h5 = byName('horizon_5_day')
+  const closes = h5.input.closes.slice()
+  closes[closes.length - 1] = 91.75 // price vote +0.271: price alone is a weak Rise
+  const v = signalView(prediction({ ...h5, input: { ...h5.input, closes, signal: -0.0198, events: 1000 } })) // news vote -0.099
+
+  it('today: Rise 0.27 becomes Stable 0.24, the direction row calls the news typical, and the explanation says it changed the call', () => {
+    expect(v.news.vote).toBe(-0.099)
+    expect(v.priceOnlyStrength).toBe(0.271)
+    expect([v.word, v.strengthLabel, v.strengthText]).toEqual(['Stable', 'none', 'Strength 0.24 · 5-day'])
+    expect(v.agreement).toBe('neutral')
+    expect(v.explainKind).toBe('verdict_changed')
+    expect(v.explanation).toBe('News changed the call. Price alone: Rise 0.27. With news: Stable 0.24.')
+    // EXPECTED TO CHANGE in Step 7: a verdict change must win over the neutral wording. The row below says the news is
+    // unremarkable while the line under it says the news changed the call; the proposed fix is that when explainKind is
+    // 'verdict_changed' and the news vote is the small one, the direction row reads copy.agreement.opposite instead.
+    expect(v.agreementText).toBe('News is within its typical range')
+  })
+})

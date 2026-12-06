@@ -2,12 +2,13 @@
 """Independent reference for explainKind, the "what the news did" state shown on the card.
 
 Derived from the spec (docs/superpowers/specs/2026-11-30-honest-signal-design.md, "What the news did") and written
-without reading frontend/src/lib/signalView.js. It sits on scripts/signal_reference.py: the call with news is the rule's
+without reading frontend/src/lib/signalView.js. It sits on scripts/signal_reference.py (mode d, rule_v5 with the verdict and label decided from the stored 3-place strength): the call with news is the rule's
 output, and the call without news is the same rule run with no events and a zero signal.
 
-Checked against the app on 48 live predictions (16 tickers x 1, 5 and 14 days) three times, zero mismatches each: rule_v4
-at b400fd8 (taken 2026-12-06 02:36Z), then rule_v5 on a replay of those same inputs and on a fresh snapshot (2026-12-06
-15:31Z). Fields compared: verdict, strength, strength label, agreement label, both votes, explainKind and the direction-row
+Checked against the app on 48 live predictions (16 tickers x 1, 5 and 14 days) five times, zero mismatches each: rule_v4
+at b400fd8 (taken 2026-12-06 02:36Z), rule_v5 on a replay of those inputs and on a fresh snapshot (15:31Z), and rule_v5
+with the verdict and label decided from the stored strength (mode d) on replays of both snapshots and on another fresh
+one (15:58Z). Fields compared: verdict, strength, strength label, agreement label, both votes, explainKind and the direction-row
 text. Its kinds for the 25 cases also match the KIND map in frontend/src/lib/signalView.test.js. The snapshot (inputs plus the app's outputs) is
 not kept in the repo; to repeat the check, build a JSON file of {"rows": [{"input": {horizon_days, signal, events,
 closes, rsi}, "app": {recommendation, strength, agreement, explainKind, agreementText (optional)}}]} from the app's predict path and run:
@@ -67,7 +68,7 @@ def explain_kind(o, alone):
     return 'opposite' if o['agreement'] == 'opposite' else 'diluted'
 
 
-def kind_for(inp, mode='c'):
+def kind_for(inp, mode='d'):
     """The kind for one case-shaped input {horizon_days, signal, events, closes, rsi}."""
     o = R.evaluate(inp['horizon_days'], inp['signal'], inp['events'], inp['closes'], inp['rsi'], mode)
     alone = R.evaluate(inp['horizon_days'], 0, 0, inp['closes'], inp['rsi'], mode)

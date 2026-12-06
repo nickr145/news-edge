@@ -40,6 +40,18 @@ export function priceVote(horizonDays, closes) {
   return { p: clamp(r / typical / K.PRICE_FULL_Z, -1, 1), L, r, typical, sigma }
 }
 
+/**
+ * The strength is rounded to 3 places first, and the verdict and the Moderate/Strong label are decided from that stored
+ * value, never from the unrounded lean. So a lean of 0.2496 is a Rise of 0.250, not a Stable shown as 0.25, and what the
+ * card prints (even cut to two decimals) can never sit on the other side of a threshold from the call.
+ */
+export function classify(lean) {
+  const strength = round(Math.abs(lean), 3)
+  const recommendation = strength < K.THRESHOLD ? 'STABLE' : lean > 0 ? 'RISE' : 'FALL'
+  const strength_label = recommendation === 'STABLE' ? 'none' : strength >= K.STRONG ? 'strong' : strength >= K.MODERATE ? 'moderate' : 'weak'
+  return { recommendation, strength, strength_label }
+}
+
 function evaluate({ horizonDays, signal, events, closes, rsi }) {
   const { s, w } = sentimentVote(signal, events)
   const pv = priceVote(horizonDays, closes)
@@ -67,12 +79,10 @@ function evaluate({ horizonDays, signal, events, closes, rsi }) {
     agreement = 'one_input'
   }
 
-  const recommendation = lean >= K.THRESHOLD ? 'RISE' : lean <= -K.THRESHOLD ? 'FALL' : 'STABLE'
-  const strength = Math.abs(lean)
-  const strength_label = recommendation === 'STABLE' ? 'none' : strength >= K.STRONG ? 'strong' : strength >= K.MODERATE ? 'moderate' : 'weak'
+  const { recommendation, strength, strength_label } = classify(lean)
   return {
     recommendation,
-    strength: round(strength, 3),
+    strength,
     strength_label,
     votes: { sentiment: s == null ? null : round(s, 3), price: p == null ? null : round(p, 3) },
     sentiment_weight: round(w, 3),

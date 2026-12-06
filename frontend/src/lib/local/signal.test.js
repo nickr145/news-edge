@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import cases from '../../../../data/signal_cases.json'
-import { RULE_VERSION, SIGNAL_CONSTANTS, priceVote, sentimentVote, signalRule } from './signal'
+import { RULE_VERSION, SIGNAL_CONSTANTS, classify, priceVote, sentimentVote, signalRule } from './signal'
 
 const toArgs = (input) => ({ horizonDays: input.horizon_days, signal: input.signal, events: input.events, closes: input.closes, rsi: input.rsi })
 const get = (obj, path) => path.split('.').reduce((o, k) => o[k], obj)
@@ -359,5 +359,102 @@ describe('rule_v5: agreeing news lifts the cap only above the vote floor', () =>
       }
     }
     expect(steps).toBeGreaterThan(50000)
+  })
+})
+
+describe('the verdict and the label come from the stored (rounded) strength', () => {
+  const pick = (c) => ({ recommendation: c.recommendation, strength: c.strength, strength_label: c.strength_label })
+
+  it('the three thresholds classify correctly on both sides: 0.250/0.249, 0.450/0.449, 0.700/0.699', () => {
+    expect(pick(classify(0.25))).toEqual({ recommendation: 'RISE', strength: 0.25, strength_label: 'weak' })
+    expect(pick(classify(0.249))).toEqual({ recommendation: 'STABLE', strength: 0.249, strength_label: 'none' })
+    expect(pick(classify(-0.25))).toEqual({ recommendation: 'FALL', strength: 0.25, strength_label: 'weak' })
+    expect(pick(classify(-0.249))).toEqual({ recommendation: 'STABLE', strength: 0.249, strength_label: 'none' })
+    expect(pick(classify(0.45))).toEqual({ recommendation: 'RISE', strength: 0.45, strength_label: 'moderate' })
+    expect(pick(classify(0.449))).toEqual({ recommendation: 'RISE', strength: 0.449, strength_label: 'weak' })
+    expect(pick(classify(-0.7))).toEqual({ recommendation: 'FALL', strength: 0.7, strength_label: 'strong' })
+    expect(pick(classify(-0.699))).toEqual({ recommendation: 'FALL', strength: 0.699, strength_label: 'moderate' })
+  })
+
+  it('a lean that rounds up to a threshold is on the threshold\'s side, so what is shown matches the call', () => {
+    expect(pick(classify(0.2496))).toEqual({ recommendation: 'RISE', strength: 0.25, strength_label: 'weak' })   // shown 0.25, so a call, not Stable
+    expect(pick(classify(-0.2496))).toEqual({ recommendation: 'FALL', strength: 0.25, strength_label: 'weak' })
+    expect(pick(classify(0.2494))).toEqual({ recommendation: 'STABLE', strength: 0.249, strength_label: 'none' })
+    expect(pick(classify(0.4496))).toEqual({ recommendation: 'RISE', strength: 0.45, strength_label: 'moderate' })
+    expect(pick(classify(0.4494))).toEqual({ recommendation: 'RISE', strength: 0.449, strength_label: 'weak' })
+    expect(pick(classify(0.6996))).toEqual({ recommendation: 'RISE', strength: 0.7, strength_label: 'strong' })
+    expect(pick(classify(0.6994))).toEqual({ recommendation: 'RISE', strength: 0.699, strength_label: 'moderate' })
+    expect(pick(classify(0))).toEqual({ recommendation: 'STABLE', strength: 0, strength_label: 'none' })
+    expect(pick(classify(-0.0004))).toEqual({ recommendation: 'STABLE', strength: 0, strength_label: 'none' })
+  })
+
+  it('for every integer thousandth, the class of v/1000 equals the class of the same value cut to two decimals', () => {
+    const cls = (x) => { const c = classify(x); return [c.recommendation, c.strength_label] }
+    for (let v = 0; v <= 1000; v++) {
+      const cut = v - (v % 10) // trunc2 on integer thousandths: no x * 100 arithmetic
+      for (const sign of [1, -1]) {
+        expect(cls(sign * (v / 1000)), `v ${v} sign ${sign}`).toEqual(cls(sign * (cut / 1000)))
+        expect(classify(sign * (v / 1000)).strength, `v ${v}`).toBe(v / 1000) // no strength value changes
+      }
+    }
+  })
+
+  it('every output of the rule is classified from its own stored strength, including where the unrounded lean is just under a threshold', () => {
+    const { THRESHOLD, MODERATE, STRONG } = SIGNAL_CONSTANTS
+    const want = (out) => {
+      const st = out.strength
+      return st < THRESHOLD ? ['STABLE', 'none'] : [out.lean > 0 ? 'RISE' : 'FALL', st >= STRONG ? 'strong' : st >= MODERATE ? 'moderate' : 'weak']
+    }
+    const names = ['horizon_14_day', 'horizon_5_day', 'conflict_that_still_ends_in_a_verdict', 'news_and_price_agree']
+    const hits = { [THRESHOLD]: 0, [MODERATE]: 0, [STRONG]: 0 }
+    let n = 0
+    for (const name of names) {
+      const c = cases.cases.find((x) => x.name === name)
+      for (const events of [20, 100]) {
+        for (let k = -4000; k <= 12000; k++) { // signals -0.2 to 0.6 in steps of 0.00005
+          const out = signalRule({ ...toArgs(c.input), events, signal: k * 0.00005 })
+          expect([out.recommendation, out.strength_label], `${name} events ${events} signal ${(k * 0.00005).toFixed(5)} strength ${out.strength}`).toEqual(want(out))
+          if (out.strength in hits) hits[out.strength]++
+          n++
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(100000)
+    for (const t of [THRESHOLD, MODERATE, STRONG]) expect(hits[t], `outputs stored exactly at ${t}`).toBeGreaterThan(0)
+  })
+})
+
+describe('news under the vote floor that opposes the price vote: what it can do', () => {
+  const h5 = cases.cases.find((c) => c.name === 'horizon_5_day').input
+  const withLast = (last) => { const closes = h5.closes.slice(); closes[closes.length - 1] = last; return { ...h5, closes } }
+  const tuned = { weak: withLast(91.75), mid: withLast(92.72) } // price votes 0.271 and 0.599 at 5 days
+
+  it('lowers strength by at most 0.064 (0.063 on the grid), and only a weak call can become Stable, never flip side', () => {
+    const inputs = [...cases.cases.map((c) => c.input), ...Object.values(tuned)]
+    let worst = 0, flips = 0, tested = 0, flipFrom = 0
+    for (const input of inputs) {
+      const pv = priceVote(input.horizon_days, input.closes)
+      if (!pv) continue
+      const alone = signalRule({ ...toArgs(input), events: 0, signal: 0 })
+      for (const events of [1, 3, 10, 100, 1000, 100000]) {
+        for (let k = 1; k <= 66; k++) {
+          const signal = pv.p > 0 ? -k * 0.0003 : SIGNAL_CONSTANTS.SENT_BIAS + k * 0.0003 // a vote of the other sign, size under 0.10 (k = 66: 0.099)
+          const { s } = sentimentVote(signal, events)
+          if (!(Math.abs(s) < SIGNAL_CONSTANTS.VOTE_FLOOR && s * pv.p < 0)) continue
+          const out = signalRule({ ...toArgs(input), events, signal })
+          worst = Math.max(worst, alone.strength - out.strength)
+          if (out.recommendation !== alone.recommendation) {
+            flips++; flipFrom = Math.max(flipFrom, alone.strength)
+            expect(out.recommendation, `${events} events, signal ${signal}`).toBe('STABLE') // never to the opposite side
+          }
+          tested++
+        }
+      }
+    }
+    expect(tested).toBeGreaterThan(300)
+    expect(worst).toBeLessThanOrEqual(0.064 + EPS)
+    expect(worst).toBeGreaterThan(0.06)       // the bound is nearly reached, so it is not a loose number
+    expect(flips).toBeGreaterThan(0)          // it does turn a weak call into Stable...
+    expect(flipFrom).toBeLessThan(0.285)      // ...but only one whose price-only strength is under about 0.285
   })
 })
