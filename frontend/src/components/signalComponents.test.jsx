@@ -164,6 +164,21 @@ describe('verdict strip: details', () => {
     withCopy({ strengthNote: '' }, () => expect(strip(p).split('verdict-note').length - 1, 'only the quote note').toBe(1))
   })
 
+  it('labels the price by what it is: "Latest price (market open)" while the last bar is forming, "Last daily close" otherwise', () => {
+    const p = prediction(byName('news_and_price_agree'))
+    const open = strip(p, { quote: { price: 100, change: 1, pct: 1, partial: true } })
+    expect(open).toContain(esc(copy.quoteLabel.open))
+    expect(open).toContain('Latest price (market open)')
+    expect(open).not.toContain('Last daily close')
+    for (const quote of [{ price: 100, change: 1, pct: 1, partial: false }, { price: 100, change: 1, pct: 1 }]) {
+      const closed = strip(p, { quote })
+      expect(closed).toContain(esc(copy.quoteLabel.closed))
+      expect(closed).toContain('Last daily close')
+      expect(closed).not.toContain('market open')
+    }
+    expect(strip(null, { quote: { price: 100, change: 1, pct: 1, partial: true } })).toContain('Latest price (market open)') // before a signal too
+  })
+
   it('draws the change arrow in the direction of the change', () => {
     const p = prediction(byName('news_and_price_agree'))
     expect(strip(p, { quote: { price: 100, change: -1, pct: -1 } })).toContain('▼ −1.00')

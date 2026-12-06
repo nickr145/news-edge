@@ -24,7 +24,7 @@ export default function VerdictStrip({ ticker, companyName, quote, prediction, p
                 {up ? '▲' : down ? '▼' : ''} {signed(quote.change)} ({signed(quote.pct)}%)
               </span>
             )}
-            <span className="verdict-note">Last daily close</span>
+            <span className="verdict-note">{quote.partial ? copy.quoteLabel.open : copy.quoteLabel.closed}</span>
           </>
         ) : (
           <span className="verdict-note">No price data</span>

@@ -4,7 +4,7 @@ export const signed = (n, digits = 2) =>
 
 export const usd = (n) => `$${Number(n).toFixed(2)}`
 
-/** Latest daily close and its change vs the close before it, from price bars. */
+/** Latest close and its change vs the close before it, from price bars. `partial` says the last bar is still forming (market open). */
 export function quoteFromBars(bars) {
   const closes = (bars || []).map((b) => Number(b.close)).filter(Number.isFinite)
   if (!closes.length) return null
@@ -15,5 +15,6 @@ export function quoteFromBars(bars) {
     change: prev == null ? null : price - prev,
     pct: prev == null || prev === 0 ? null : ((price - prev) / prev) * 100,
     closes,
+    partial: Boolean(bars[bars.length - 1]?.partial),
   }
 }

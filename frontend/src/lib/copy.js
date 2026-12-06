@@ -14,6 +14,7 @@ export const copy = {
   strengthLine: ({ label, horizon, strength }) => `Strength ${strength.toFixed(2)}${label ? ` (${label})` : ''} · ${horizon}-day`,
   strengthNote: '',
   meterLabel: (strength) => `Strength ${strength.toFixed(2)} of 1`,
+  quoteLabel: { open: 'Latest price (market open)', closed: 'Last daily close' },
   stripEmpty: 'No signal yet. Run a prediction.', // LEGACY
   stripCalculating: 'Calculating the signal…',
   cardEmpty: 'Run a prediction to see what drives the signal.', // LEGACY
