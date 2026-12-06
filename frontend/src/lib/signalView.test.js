@@ -372,11 +372,14 @@ describe('the direction row for a neutral label says which vote is small, and ne
     for (const t of Object.values(copy.agreement.neutral)) {
       expect(t).not.toMatch(/ignor|one input|no news|disregard/i)
     }
-    expect(copy.agreement.same).toBe('same')
-    expect(copy.agreement.weaker).toBe('same, news weaker')
-    expect(copy.agreement.opposite).toBe('opposite')
-    expect(copy.agreement.one_input).toBe('one input')
-    expect(text(h5, 0.16, 20).agreementText).toBe('same, news weaker')
+    expect(copy.agreement).toEqual({
+      same: 'Same direction', weaker: 'Same direction, news weaker', opposite: 'Opposite directions', one_input: 'One input', none: 'No inputs',
+      neutral: { news: 'News is within its typical range', price: 'Price move is within its typical range', both: 'News and price are both within their typical range' }
+    })
+    expect(text(h5, 0.16, 20).agreementText).toBe('Same direction, news weaker')
+    expect(text(h5, 0.45, 20).agreementText).toBe('Same direction')
+    expect(text(h5, -0.2, 20).agreementText).toBe('Opposite directions')
+    expect(text(byName('horizon_5_day'), 0, 0).agreementText).toBe('One input')
   })
 
   it('every neutral prediction in the fixtures gets one of the three wordings, and one-vote predictions are not neutral', () => {

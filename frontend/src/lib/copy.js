@@ -34,7 +34,7 @@ export const copy = {
     none: 'Not enough price history',
     active: ({ bars, ret, typical }) => `${bars}-day return ${signed(ret * 100, 1)}%, typical move ${(typical * 100).toFixed(1)}%`
   },
-  agreement: { same: 'same', weaker: 'same, news weaker', opposite: 'opposite', neutral: { news: 'News is within its typical range', price: 'Price move is within its typical range', both: 'News and price are both within their typical range' }, one_input: 'one input', none: 'none' },
+  agreement: { same: 'Same direction', weaker: 'Same direction, news weaker', opposite: 'Opposite directions', neutral: { news: 'News is within its typical range', price: 'Price move is within its typical range', both: 'News and price are both within their typical range' }, one_input: 'One input', none: 'No inputs' },
   agreementNote: '',
   rsi: { overbought: 'RSI above 70', oversold: 'RSI below 30' },
   explain: {
