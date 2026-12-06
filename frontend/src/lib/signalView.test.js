@@ -24,7 +24,9 @@ const KIND = {
   horizon_5_day: 'one_input', horizon_14_day: 'one_input', overbought_note_only: 'one_input',
   news_and_price_agree: 'raised', news_and_price_conflict: 'verdict_changed', conflict_that_still_ends_in_a_verdict: 'opposite',
   high_evidence_news_flat_price: 'verdict_changed', thin_coverage_cannot_saturate: 'raised', typical_vader_positive_is_neutral: 'quiet',
-  thin_neutral_news_dilutes_only_a_little: 'diluted', all_neutral_news_flat_price: 'quiet', all_neutral_news_rising_price: 'diluted',
+  thin_neutral_news_changes_nothing: 'quiet', all_neutral_news_flat_price: 'quiet', all_neutral_news_rising_price: 'quiet',
+  weaker_agreeing_news_cannot_lower_a_price_call: 'raised', weaker_agreeing_news_lets_the_price_vote_past_the_cap: 'raised',
+  flat_price_news_vote_0_53_does_not_call: 'raised', flat_price_news_vote_0_70_calls: 'verdict_changed',
   all_neutral_news_no_price: 'one_input', news_only_is_capped: 'one_input', strongly_negative_news_only_is_capped: 'one_input',
   bearish_news_only: 'one_input', thin_news_only: 'one_input', not_enough_data: 'no_data'
 }
@@ -85,12 +87,12 @@ describe('signalView', () => {
   })
 
   it('explains a drop after news arrives with both numbers: price alone, and with news', () => {
-    const v = signalView(prediction(byName('thin_neutral_news_dilutes_only_a_little')))
+    const v = signalView(prediction(byName('conflict_that_still_ends_in_a_verdict')))
     expect(v.priceOnlyStrength).toBe(0.6)
     expect(v.strength).toBeLessThan(v.priceOnlyStrength)
-    expect(v.explainKind).toBe('diluted')
+    expect(v.explainKind).toBe('opposite')
     expect(v.explanation).toContain('0.60')
-    expect(v.explanation).toContain('0.51')
+    expect(v.explanation).toContain('0.54')
   })
 
   it('does not explain anything when news changed nothing', () => {
@@ -140,7 +142,7 @@ describe('signalView: details the fixtures do not reach', () => {
   it('reads the price-only strength the rule supplied, and does not work it out again', () => {
     // a price vote of 0.8 would give 0.60 if this view recomputed it; the rule said 0.3, so nothing changed
     expect(explainKind(both({ strength: 0.3, price_only_strength: 0.3 }))).toBe('same_direction')
-    expect(explainKind(both({ strength: 0.3, price_only_strength: 0.6 }))).toBe('weaker')
+    expect(explainKind(both({ agreement: 'opposite', strength: 0.3, price_only_strength: 0.6 }))).toBe('opposite')
   })
 
   it('a small non-zero news vote is active, not quiet; only an exact zero is quiet', () => {
@@ -152,7 +154,7 @@ describe('signalView: details the fixtures do not reach', () => {
   })
 
   it('hands the explanation the rule\'s two numbers, the right way round', () => {
-    for (const name of ['thin_neutral_news_dilutes_only_a_little', 'news_and_price_conflict', 'news_and_price_agree']) {
+    for (const name of ['conflict_that_still_ends_in_a_verdict', 'news_and_price_conflict', 'news_and_price_agree']) {
       const out = rule(c(name))
       const kind = signalView(prediction(c(name))).explainKind
       const spy = vi.spyOn(copy.explain, kind).mockImplementation((args) => `${JSON.stringify(args)}`)
@@ -198,26 +200,35 @@ describe('explainKind: derived from the rule with and without the news, comparin
     return prediction({ input })
   }
 
-  it('KO live (signal 0.078, 51 events): the news vote is 0 but the verdict still moves from Fall to Stable, so it is not quiet', () => {
+  it('KO live (signal 0.078, 51 events): the news vote is 0, so the call is the price call and the news changed nothing', () => {
     const p = ko(0.078, 51)
     expect(p.votes).toEqual({ sentiment: 0, price: -0.465 })
     expect([p.price_only_call, p.price_only_strength]).toEqual(['FALL', 0.465])
-    expect([p.recommendation, p.strength]).toEqual(['STABLE', 0.239])
+    expect([p.recommendation, p.strength]).toEqual(['FALL', 0.465]) // the rule used to turn this into Stable 0.24
     const v = signalView(p)
-    expect(v.news.state).toBe('quiet') // the news ROW is about the vote
-    expect(v.explainKind).toBe('verdict_changed') // the explanation is about what the news did to the call
-    expect(v.explanation).toContain(`${copy.verdict.FALL} 0.47`) // price alone, with its verdict
-    expect(v.explanation).toContain(`${copy.verdict.STABLE} 0.24`) // with the news
+    expect(v.news.state).toBe('quiet')
+    expect(v.explainKind).toBe('quiet')
+    expect(v.explanation).toBeNull()
   })
 
-  it('KO at signal 0.097 (vote +0.04, 27 events): the news row is active, and the verdict still moves to Stable', () => {
+  it('KO at signal 0.097 (vote +0.04, 27 events): the news row is active, and the call is still Fall, a hair weaker', () => {
     const p = ko(0.097, 27)
     expect(p.votes.sentiment).toBeCloseTo(0.035, 3)
     const v = signalView(p)
     expect(v.news.state).toBe('active')
-    expect(p.recommendation).toBe('STABLE')
-    expect(p.price_only_call).toBe('FALL')
+    expect([p.recommendation, p.price_only_call]).toEqual(['FALL', 'FALL'])
+    expect(p.strength).toBeLessThan(0.465)
+    expect(p.strength).toBeGreaterThan(0.44)
+    expect(v.explainKind).toBe('quiet') // 0.45 against 0.47: inside the 0.02 tolerance
+  })
+
+  it('a verdict the news really changes is still reported as changed: a flat price and news strong enough to call alone', () => {
+    const flat = byName('flat_price_news_vote_0_70_calls')
+    const v = signalView(prediction(flat))
+    expect([v.call, signalRule({ horizonDays: 5, signal: 0, events: 0, closes: flat.input.closes, rsi: 50 }).recommendation]).toEqual(['RISE', 'STABLE'])
     expect(v.explainKind).toBe('verdict_changed')
+    expect(v.explanation).toContain(`${copy.verdict.STABLE} 0.00`)
+    expect(v.explanation).toContain(`${copy.verdict.RISE} 0.28`)
   })
 
   it('quiet means the same verdict and the same strength with and without the news', () => {
@@ -257,3 +268,49 @@ describe('explainKind: derived from the rule with and without the news, comparin
     }
   })
 })
+
+describe('the weaker-agreeing state and the dilution state', () => {
+  const h5 = byName('horizon_5_day') // price vote +0.636
+  const run = (signal, events) => signalView(prediction({ ...h5, input: { ...h5.input, signal, events } }))
+
+  it('agreeing news that is weaker than the price vote is labelled "weaker", shown as agreeing, and never lowers the call', () => {
+    const v = run(0.16, 20)
+    expect(v.agreement).toBe('weaker')
+    expect(v.agreementText).toBe(copy.agreement.weaker)
+    expect(v.strength).toBeGreaterThanOrEqual(v.priceOnlyStrength)
+    expect(['raised', 'same_direction', 'quiet']).toContain(v.explainKind)
+  })
+
+  it('the same-direction note is shown for "same" and "weaker", and not for opposing or neutral news', () => {
+    const saved = copy.agreementNote
+    copy.agreementNote = 'NOTE'
+    try {
+      expect(run(0.16, 20).agreementNote).toBe('NOTE')                 // weaker
+      expect(run(0.40, 20).agreementNote).toBe('NOTE')                 // same (news vote 1 > price vote 0.64)
+      expect(run(-0.20, 20).agreementNote).toBe('')                    // opposite
+      expect(run(0.05, 20).agreementNote).toBe('')                     // neutral
+    } finally { copy.agreementNote = saved }
+  })
+
+  it('the explanation kind "weaker" no longer exists: no fixture, sweep point or grid point reaches it', () => {
+    expect(copy.explain.weaker).toBeUndefined()
+    const seen = new Set()
+    const take = (p) => seen.add(explainKind(p))
+    for (const c of cases.cases) take(prediction(c))
+    for (const s of cases.sweeps) {
+      const base = byName(s.base_case)
+      for (const v of s.values) take(prediction({ ...base, input: { ...base.input, ...s.fixed, [s.vary]: v } }))
+    }
+    for (const c of cases.cases) for (const events of [1, 3, 10, 40, 200]) for (let sg = -0.4; sg <= 0.6; sg += 0.02) take(prediction({ ...c, input: { ...c.input, signal: sg, events } }))
+    expect(seen.has('weaker')).toBe(false)
+    expect([...seen].every((k) => typeof copy.explain[k] === 'function')).toBe(true) // every kind that can occur has copy
+  })
+
+  it('"diluted" is still reachable: tiny opposing news (below the vote floor) takes a little off a price call', () => {
+    const v = run(-0.0198, 1000) // news vote -0.099, price vote +0.636
+    expect(v.agreement).toBe('neutral')
+    expect(v.strength).toBeLessThan(v.priceOnlyStrength)
+    expect(v.explainKind).toBe('diluted')
+  })
+})
+

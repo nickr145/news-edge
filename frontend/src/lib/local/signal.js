@@ -1,6 +1,9 @@
-// rule_v3: a directional lean from two votes, news sentiment and price trend.
+// rule_v4: a directional lean from two votes, news sentiment and price trend.
 // Spec: docs/superpowers/specs/2026-11-30-honest-signal-design.md. Pure functions with no imports, so the Swift
 // port can follow it line by line. The constants mirror `constants` in data/signal_cases.json (a test checks).
+// Saved with every journal entry; only calls made by the current version count in the track record. Bump it with any change to the rule.
+export const RULE_VERSION = 'rule_v4'
+
 export const SIGNAL_CONSTANTS = {
   SENT_BIAS: 0.09, SENT_FULL: 0.20, EVIDENCE_K: 3,
   PRICE_FULL_Z: 2, LOOKBACK_MIN: 5, LOOKBACK_PER_HORIZON: 2, VOL_WINDOW: 60, MIN_BARS: 30,
@@ -45,11 +48,14 @@ function evaluate({ horizonDays, signal, events, closes, rsi }) {
   let lean = 0
   let agreement = 'none'
   if (s != null && p != null) {
-    const lean0 = (w * s + p) / (1 + w)
+    const m = w * Math.abs(s) // the news weight: evidence times how far the vote is from neutral, so a neutral vote counts for nothing
+    const lean0 = (m * s + p) / (1 + m)
     const agreeing = Math.max(0, Math.sign(lean0) * w * s) // news pushing the same way as the call
     const cap = K.ONE_INPUT_CAP + (1 - K.ONE_INPUT_CAP) * Math.min(1, agreeing / K.CAP_FULL_EVIDENCE)
-    lean = clamp(lean0, -cap, cap)
-    agreement = Math.abs(w * s) < K.VOTE_FLOOR || Math.abs(p) < K.VOTE_FLOOR ? 'neutral' : w * s * p > 0 ? 'same' : 'opposite'
+    // Agreeing news weaker than the price vote cannot lower the call; it can only lift the cap. The label uses the same test.
+    const floorBranch = s * p > 0 && Math.abs(s) < Math.abs(p)
+    lean = floorBranch ? Math.sign(p) * Math.min(Math.abs(p), cap) : clamp(lean0, -cap, cap)
+    agreement = floorBranch ? 'weaker' : Math.abs(s) < K.VOTE_FLOOR || Math.abs(p) < K.VOTE_FLOOR ? 'neutral' : s * p > 0 ? 'same' : 'opposite'
   } else if (p != null) {
     lean = clamp(p, -K.ONE_INPUT_CAP, K.ONE_INPUT_CAP)
     agreement = 'one_input'
@@ -85,5 +91,5 @@ function evaluate({ horizonDays, signal, events, closes, rsi }) {
 export function signalRule(args) {
   const out = evaluate(args)
   const alone = out.votes.price === null ? null : args.events > 0 ? evaluate({ ...args, events: 0, signal: 0 }) : out
-  return { ...out, price_only_strength: alone && alone.strength, price_only_call: alone && alone.recommendation }
+  return { ...out, price_only_strength: alone && alone.strength, price_only_call: alone && alone.recommendation, rule_version: RULE_VERSION }
 }

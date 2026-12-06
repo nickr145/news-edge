@@ -34,14 +34,13 @@ export const copy = {
     none: 'Not enough price history',
     active: ({ bars, ret, typical }) => `${bars}-day return ${signed(ret * 100, 1)}%, typical move ${(typical * 100).toFixed(1)}%`
   },
-  agreement: { same: 'same', opposite: 'opposite', neutral: 'one input neutral', one_input: 'one input', none: 'none' },
+  agreement: { same: 'same', weaker: 'same, news weaker', opposite: 'opposite', neutral: 'one input neutral', one_input: 'one input', none: 'none' },
   agreementNote: '',
   rsi: { overbought: 'RSI above 70', oversold: 'RSI below 30' },
   explain: {
     opposite: ({ strength, priceOnly }) => `News opposes the price trend. Price alone: ${priceOnly.toFixed(2)}. With news: ${strength.toFixed(2)}.`,
     verdict_changed: ({ strength, priceOnly, call, priceOnlyCall }) => `News changed the call. Price alone: ${copy.verdict[priceOnlyCall]} ${priceOnly.toFixed(2)}. With news: ${copy.verdict[call]} ${strength.toFixed(2)}.`,
     diluted: ({ strength, priceOnly }) => `News is within its typical range. Price alone: ${priceOnly.toFixed(2)}. With news: ${strength.toFixed(2)}.`,
-    weaker: ({ strength, priceOnly }) => `News agrees but is weaker than the price trend. Price alone: ${priceOnly.toFixed(2)}. With news: ${strength.toFixed(2)}.`,
     raised: ({ strength, priceOnly }) => `News adds to the price trend. Price alone: ${priceOnly.toFixed(2)}. With news: ${strength.toFixed(2)}.`,
     same_direction: () => 'News and price point the same way.',
     quiet: () => null,

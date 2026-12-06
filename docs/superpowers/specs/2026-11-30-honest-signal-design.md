@@ -1,4 +1,4 @@
-# Honest signal (rule_v3): design
+# Honest signal (rule_v4): design
 
 Branch: `signal/honest-rule`. Status: draft for review. Web first; iOS is a separate follow-up PR.
 
@@ -79,13 +79,16 @@ sigma = sample std of the last 60 daily simple returns
 p     = clamp((r / (sigma * sqrt(L))) / 2, -1, 1)   // a 2-sigma move is a full vote
 ```
 
-**Lean**: news carries weight `w` against a price vote of weight 1, so it fades smoothly into a price-only call as the article count falls to 0 (a plain average would halve the price vote as soon as one article appeared). A cap keeps a call that rests on one input from looking strong, and agreeing news lifts that cap smoothly:
+**Lean**: the news vote is a weighted average partner of the price vote, and its weight is the evidence `w` times how far the vote is from neutral, `m = w * |s|`. A neutral vote (`s = 0`) therefore has weight 0 and is ignored; thin coverage (`w` near 0) and a mild vote both count for little; and the lean always sits between the two votes. A cap keeps a call that rests on one input from looking strong, and agreeing news lifts that cap smoothly. Agreeing news that is weaker than the price vote cannot lower the call: it can only lift the cap.
 
 ```
-both votes:       lean0     = (w*s + p) / (1 + w)
+both votes:       m         = w * |s|
+                  lean0     = (m*s + p) / (1 + m)
                   agreeing  = max(0, sign(lean0) * w * s)              // news pushing the same way as the call
                   cap       = 0.60 + 0.40 * min(1, agreeing / 0.50)    // 0.60 with no agreeing news, 1.0 once w*s >= 0.5
                   lean      = clamp(lean0, -cap, cap)
+                  // news with the same sign as the price vote but weaker than it (0 < |s| < |p|):
+                  lean      = sign(p) * min(|p|, cap)                  // the price vote itself, limited only by the cap
 price only:       lean = clamp(p,   -0.60, 0.60)
 sentiment only:   lean = clamp(w*s, -0.60, 0.60)
 neither:          lean = 0
@@ -93,15 +96,18 @@ neither:          lean = 0
 
 **The cap relaxation needs both votes.** With one input (news only because there are fewer than 30 bars, or price only because there is no news) the cap stays at 0.60 however strong or well covered that input is. A news-only call with `w*s = 0.87` is still capped at moderate. This is tested by `news_only_is_capped` (strongly positive, 20 events, under 30 bars) and `strongly_negative_news_only_is_capped` (strongly negative, same), and the reference also checks a grid of event counts up to 1000 and signals from -0.6 to +0.9.
 
-**Agreement label** (both votes exist; for display only, it no longer drives the cap): compare `w*s` with `p`. `opposite` if the signs differ and both are at least 0.10 in size, `same` if the same sign and both at least 0.10, otherwise `neutral`. One vote: `one_input`. None: `none`.
+**Agreement label** (both votes exist; for display only, it does not drive the cap). It compares the unweighted votes `s` and `p`, the same comparison the rule uses to pick its floor branch: `weaker` if they have the same sign and `|s| < |p|` (exactly when the lean is `sign(p) * min(|p|, cap)`); otherwise `neutral` if either vote is under `VOTE_FLOOR` (0.10) in size; otherwise `same` if the signs match and `opposite` if they differ. One vote: `one_input`. None: `none`. A property test checks `weaker` against the floor branch for every fixture and sweep point.
 
-**What the lean guarantees, and what it does not.** Tested in the shared cases and sweeps:
+**What the lean guarantees.** Each line is tested by the shared cases and sweeps, and the reference implementation also sweeps grids of price votes (-1 to 1), news votes (-1 to 1) and 1 to 200 events:
 
-- *No cliff.* Strength is continuous in the sentiment signal, the event count and the price vote. Sweeping one article across the old |w*s| = 0.10 switch-off point moves strength by about 0.01 per 0.01 of signal, not by 0.28 in one step (`cap_has_no_cliff`).
-- *Monotone in the sentiment signal.* For a fixed price vote and event count, strength never falls as the sentiment signal moves further toward the call's direction (`agreeing_news_never_weakens`).
-- *News at least as strong as the price vote never lowers strength.* If the news vote `s` has the same sign as the price vote `p` and `|s| >= |p|`, strength is never below the price-only strength (`news_as_strong_as_price_never_weakens_the_call`).
-- ***Not* guaranteed: agreeing news weaker than the price vote can lower strength.** If `s` has the same sign as `p` but `|s| < |p|`, the lean is a weighted average and moves toward the weaker news. Example: a price vote of 0.64 alone is shown at 0.60, and with 20 events of mildly agreeing news it falls somewhere between 0.60 and the neutral-news value below.
-- ***Neutral news dilutes the lean.*** News whose vote is 0 divides the lean by `1 + w`. One article (`w = 0.25`) scales it by 0.8; 20 events (`w = 0.87`) scale it by 0.53. The cap is the only thing that softens this: a price vote of 1.0 stays at 0.60 with one neutral article, and drops to 0.52 with 30. A price vote of 0.64 goes from 0.60 (price only) to 0.51 (one neutral article) to 0.34 (20 neutral events). Quiet news is allowed to weaken a price call.
+- *No cliff, in every input.* Strength is continuous in the sentiment signal, the event count and the price vote. On the grid, a 0.001 step in either vote moves the lean by at most 0.001. Sweeping one article across the old |w*s| = 0.10 switch-off point moves strength by about 0.01 per 0.01 of signal (`cap_has_no_cliff`).
+- *Neutral news is ignored.* A news vote of exactly 0 (a signal from 0 to 0.09, or all-neutral articles) gives the same call as no news at all, at any event count: a price vote of 0.64 stays at the price-only 0.60 with one neutral article or 1000 (`thin_neutral_news_changes_nothing`, `all_neutral_news_rising_price`, `neutral_news_changes_nothing_at_any_event_count`).
+- *News on the price vote's side never lowers strength.* If the news vote has the same sign as the price vote, strength is at least the price-only strength `min(|p|, 0.60)`, whether the news is weaker or stronger than price (`weaker_agreeing_news_cannot_lower_a_price_call`, `news_as_strong_as_price_never_weakens_the_call`). Weaker agreeing news lifts the 0.60 cap instead, so a price vote of -0.87 with news vote -0.50 and 20 events is shown at 0.87 (`weaker_agreeing_news_lets_the_price_vote_past_the_cap`).
+- *Monotone toward the call.* For a fixed price vote and event count, strength never falls as the sentiment signal moves further toward the call's direction, including above the cap, with no tolerance: 0 falls in 205,205 steps of news vote 0 to 1 on the price side (`agreeing_news_never_weakens`, `weaker_agreeing_news_never_lowers_strength_above_the_cap`).
+- *Opposing news lowers strength, in proportion to its vote.* News against the price vote pulls the lean toward the news by weight `w * |s|`, and can end in a call or in Stable. Mild opposing news moves it little; a full vote with 20 events turns a price vote of -1 into Stable 0.07 (`news_and_price_conflict`).
+- *The lean is between the two votes*, apart from the cap, which can hold it lower.
+
+**News alone can call a flat price only at a vote of about 0.65 or more, with many events.** With a flat price (`p = 0`) the lean is `m*s / (1 + m)`, which reaches the 0.25 threshold at a news vote of 0.84 with 3 events, 0.71 with 10, 0.68 with 20, 0.66 with 46 and about 0.64 with 1000 (signals 0.26, 0.23, 0.225, 0.22 and 0.22). Example: AMZN 1-day on 2026-12-05 had a signal of 0.196 (vote 0.53) from 46 events on a flat price, which gives Stable 0.18 (`flat_price_news_vote_0_53_does_not_call`); a vote of 0.70 gives a weak Rise 0.28 (`flat_price_news_vote_0_70_calls`, `flat_price_news_alone_needs_a_vote_near_0_65`). Before this change the same reading gave Rise 0.26.
 
 **News only is intended to be weak.** With no usable price history (a new listing, fewer than 30 bars), the call comes from `w*s` alone, capped at moderate. On the 2026-11-30 snapshot, news only would give a call for just 3 of 16 tickers (MSFT and AMZN up, XOM down) and Stable for the other 13. That is intended: the dead zone and the 0.25 threshold mean only clearly unusual sentiment, with enough events, yields a call from news alone. It is also rare in practice, since it needs a ticker with fewer than 30 daily bars.
 
@@ -115,7 +121,7 @@ label: Stable -> none; < 0.45 weak; < 0.70 moderate; else strong
 
 **RSI** never changes the verdict. Above 70 adds `overbought`, below 30 adds `oversold`.
 
-Output: the existing fields plus `strength`, `strength_label`, `votes: {sentiment, price}`, `sentiment_weight`, `agreement`, `rsi_note`, `price_lookback_bars` (L), `price_return` (r, a fraction), `price_typical_move` (sigma * sqrt(L), a fraction), and `__model: { version: 'rule_v3' }` (kept under `feature_importances`, where the card already looked for it). The route also returns `events` (the deduplicated event count the weight was computed from), `lean` (signed), `price_only_strength` and `price_only_call` (what price alone would give: the same rule run again with the news removed, not a second copy of the formula; both null without a price vote), and, for the journal, `price_daily_sigma`, `last_bar_day` and `last_close` (the date and close of the last **completed** bar). `confidence` is removed. The shared cases check the rule's own fields (`recommendation`, `strength`, `strength_label`, `votes`, `sentiment_weight`, `agreement`, `rsi_note` and the three price fields); `price_only_strength` and `price_only_call` are checked by a test that re-runs the rule without the news.
+Output: the existing fields plus `strength`, `strength_label`, `votes: {sentiment, price}`, `sentiment_weight`, `agreement`, `rsi_note`, `price_lookback_bars` (L), `price_return` (r, a fraction), `price_typical_move` (sigma * sqrt(L), a fraction), and `__model: { version: 'rule_v4' }` (kept under `feature_importances`, where the card already looked for it). The route also returns `events` (the deduplicated event count the weight was computed from), `lean` (signed), `price_only_strength` and `price_only_call` (what price alone would give: the same rule run again with the news removed, not a second copy of the formula; both null without a price vote), and `rule_version`, and, for the journal, `price_daily_sigma`, `last_bar_day` and `last_close` (the date and close of the last **completed** bar). `confidence` is removed. The shared cases check the rule's own fields (`recommendation`, `strength`, `strength_label`, `votes`, `sentiment_weight`, `agreement`, `rsi_note` and the three price fields); `price_only_strength` and `price_only_call` are checked by a test that re-runs the rule without the news.
 
 ### Constants (one block, all guesses)
 
@@ -143,7 +149,7 @@ They live in one exported object and are mirrored in `data/signal_cases.json`, s
 - With one input only, the lean is that single vote and a price move of 0.5 sigma already crosses the threshold. The cap keeps it at "moderate" at most, and the `one_input` label says why.
 - News sentiment often follows price, so the two votes are **not independent**. "Same direction" is therefore not confirmation, and the UI says so.
 - **The price vote is not market-relative.** It is the ticker's own trend scaled by its own volatility. In a broad rally most tickers will lean up, and in a selloff most will lean down, so a lean says nothing about whether a stock will do better or worse than the market.
-- **Known behavior: neutral news dilutes price.** With typical event counts the evidence weight w is close to 1 (35 events give 0.92), and a news vote of 0 still enters the lean as `(w*0 + p) / (1 + w)`, which roughly halves the price vote. A price vote therefore needs about 0.5 to reach the 0.25 threshold and give a call. On 2026-12-05, 13 of 48 ticker and horizon combinations (16 tickers, 1, 5 and 14 days) had price alone say Rise or Fall and the full rule say Stable, 11 of them with a news vote smaller than 0.1 in size. The card says so ("News changed the call") instead of hiding it.
+- **Known behavior: news counts only as far as its vote is from neutral.** A call that rests on price is never weakened by quiet news, and quiet news cannot create a call; only a clearly unusual signal on a well-covered ticker moves a verdict (see the flat-price numbers under the guarantees). The earlier form of the rule, a plain weighted average with weight `w` on the news vote, treated a neutral vote as a vote for "no move": on 2026-12-05, 13 of 48 ticker and horizon combinations (16 tickers, 1, 5 and 14 days) had price alone say Rise or Fall and that rule say Stable, 11 of them with a news vote smaller than 0.1 in size. That is the behavior this section replaces.
 - The 0.25 threshold, 0.20 scale, 0.60 cap and lookbacks are unvalidated. The backtester should tune them.
 
 ## Copy (what the user sees)
@@ -157,10 +163,10 @@ The data keeps `RISE` / `FALL` / `STABLE`; only the words shown change.
   - Meter label for screen readers: "Lean strength 0.42 of 1". No percentage, no "confidence".
   - Empty state: "No signal yet. Run the signal."
 - **Signal card ("Signal inputs"):**
-  - News sentiment row: always show the raw signal and the event count next to the vote, so the vote is never the only number. Example: "Signal +0.213 from 62 events · vote +0.60". When the vote is 0 because the signal sits in the dead zone (0 to 0.09), say so: "Signal +0.062 from 38 events · within typical range (vote 0)". That way a zero vote does not look like missing data. With no events: "No recent news (no vote)". Tooltip: "News counts for events / (events + 3) of a price vote, so a few headlines count for little." The row is context, not the headline of the card.
+  - News sentiment row: always show the raw signal and the event count next to the vote, so the vote is never the only number. Example: "Signal +0.213 from 62 events · vote +0.60". When the vote is 0 because the signal sits in the dead zone (0 to 0.09), say so: "Signal +0.062 from 38 events · within typical range (vote 0)". That way a zero vote does not look like missing data. With no events: "No recent news (no vote)". Tooltip: "News counts for events / (events + 3) of a price vote, scaled by how far its vote is from neutral, so a few headlines or a quiet reading count for little." The row is context, not the headline of the card.
   - Price trend vote, with context, e.g. "10-day return -2.1%, usual size of a 10-day move ±3.4%".
-  - What the news did (shown only when it changed something): compare the rule with and without the news, verdict first, then strength. A different verdict: "News changed the call" with both verdicts and strengths. The same verdict with the strength more than `EXPLAIN_SAME` apart: lowered (news opposes, or is within its typical range, or agrees but is weaker) or raised. Within `EXPLAIN_SAME` (compared in thousandths, the precision strength is rounded to): nothing is shown, or "News and price point the same way." when they agree.
-  - Direction row: "Same direction" / "Opposite directions" / "One input". Under it: "News often follows price, so matching isn't independent confirmation."
+  - What the news did (shown only when it changed something): compare the rule with and without the news, verdict first, then strength. A different verdict: "News changed the call" with both verdicts and strengths. The same verdict with the strength more than `EXPLAIN_SAME` apart: lowered (only opposing news lowers a call) or raised (agreeing news, or news strong enough to lift the cap). Within `EXPLAIN_SAME` (compared in thousandths, the precision strength is rounded to): nothing is shown, or "News and price point the same way." when they agree.
+  - Direction row: "Same direction" / "Same direction, news weaker" / "Opposite directions" / "One input". Under it: "News often follows price, so matching isn't independent confirmation."
   - RSI note when set ("Overbought: moves may reverse" / "Oversold: moves may reverse").
   - Not enough data (no votes): "Not enough price history or news to show a lean."
   - One line: "Rule-based lean, not a forecast. It does not know about the market."
@@ -187,10 +193,10 @@ New module `frontend/src/lib/local/journal.js`; `localStorage` key `ne.journal.v
 **Record** (on each signal run), one per ticker, horizon and **last bar** (a rerun overwrites). A run on a weekend or holiday sees the same last bar as the run before it, so it overwrites that entry instead of adding a duplicate; the next trading day's bar starts a new entry. `day` is the date of the latest run:
 
 ```
-{ ticker, horizon, day, call, lean, lastBarDay, lastClose, sigma }
+{ ticker, horizon, day, call, lean, lastBarDay, lastClose, sigma, ruleVersion }
 ```
 
-`sigma` is the daily volatility used for the call, so scoring needs no later data about the call itself. `lastClose` is the close on `lastBarDay`.
+`sigma` is the daily volatility used for the call, so scoring needs no later data about the call itself. `lastClose` is the close on `lastBarDay`. `ruleVersion` is the version string of the rule that made the call (`RULE_VERSION` in `signal.js`, `rule_v4` now); the rule returns it as `rule_version` and the journal saves it. A rerun on the same bar under a newer rule replaces the older entry.
 
 **Score** an entry once the ticker's bars include the close `horizon` bars after `lastBarDay`. Bars are counted, not calendar days: a 1-day call made on a Friday resolves with Monday's close. The scoring return is
 
@@ -203,6 +209,7 @@ A call **matches** if Rise and `r > +band`, Fall and `r < -band`, or Stable and 
 
 **Display** (shown on the Signal card, across all tickers, not per ticker):
 
+- Count only calls made by the **current rule version**. Entries saved under another version, or before versions were saved, stay in the journal but are not counted in the summary: the track record says how well this rule did. Bump `RULE_VERSION` with any change to the rule, so the count restarts at zero.
 - Count only **non-overlapping** calls, not one per day. Per ticker and horizon, take entries earliest first and keep one only if its `lastBarDay` is at or after the bar where the previously kept entry resolves (`horizon` bars after its `lastBarDay`). Skipped entries stay in the journal but are not counted, because consecutive daily calls look at the same price window.
 - Show nothing until there are **20 scored calls (non-overlapping per ticker and horizon)** (`JOURNAL_MIN_CALLS`). This thinning is per ticker and horizon only. Calls on different horizons of the same ticker, and calls on different tickers, still share market moves, so 20 such calls hold fewer independent observations than the count suggests.
 - Show the result next to the **chance baseline**: "Past calls: 11 of 24 matched; chance alone gives about 8". The 8 is `24 * baseline`.
@@ -228,9 +235,9 @@ iOS keeps the old rule (Rise / Fall / Stable with a "% confidence") until its ow
 
 ## Testing
 
-- `data/signal_cases.json`: 21 cases and 4 sweeps. Expected values come from an independent reference implementation of this spec, not from app code. Web tests compare every output field within `tolerance` (0.001); the Swift tests will do the same later.
-  - Cases cover: price only (capped), volatile vs calm ticker, the three horizons, RSI note, agree, conflict, a conflict that still ends in a verdict, high-evidence news with a flat price, thin coverage, typical VADER sentiment, one neutral article on a moderate price move, all-neutral news with a flat price, a rising price and no price data, news only (strongly positive and strongly negative, both checking the cap; mildly bearish; thin), and not enough data.
-  - Sweeps cover: no cliff when the cap relaxes (`cap_has_no_cliff`), strength never falling as sentiment strengthens (`agreeing_news_never_weakens`), strong agreeing news never weakening a call, and the dead zone being flat and continuous. A sweep takes a base case, varies the sentiment signal over a list of values, and the test checks each point and the stated property (non-decreasing, maximum step, minimum, zero between two values).
+- `data/signal_cases.json`: 25 cases and 7 sweeps. Expected values come from an independent reference implementation of this spec, not from app code. Web tests compare every output field within `tolerance` (0.001); the Swift tests will do the same later.
+  - Cases cover: price only (capped), volatile vs calm ticker, the three horizons, RSI note, agree, conflict, a conflict that still ends in a verdict, high-evidence news with a flat price, thin coverage, typical VADER sentiment, one neutral article on a moderate price move (ignored), all-neutral news with a flat price, a rising price (ignored) and no price data, weaker agreeing news that cannot lower a call, weaker agreeing news that lifts the cap, flat price with a news vote of 0.53 (no call) and 0.70 (a call), news only (strongly positive and strongly negative, both checking the cap; mildly bearish; thin), and not enough data.
+  - Sweeps cover: no cliff when the cap relaxes (`cap_has_no_cliff`), strength never falling as sentiment strengthens (`agreeing_news_never_weakens`, and again above the cap in `weaker_agreeing_news_never_lowers_strength_above_the_cap`), strong agreeing news never weakening a call, neutral news changing nothing at any event count, the news vote a flat price needs before news alone calls it, and the dead zone being flat and continuous. A sweep takes a base case, varies the sentiment signal over a list of values, and the test checks each point and the stated property (non-decreasing, maximum step, minimum, zero between two values).
 - Unit tests for the journal: record and overwrite, scoring at exactly `horizon` bars with `r` measured from `lastClose`, no look-ahead, thinning of overlapping entries, baseline arithmetic, hidden below 20.
 - A constants test: the exported constants object equals `constants` in the cases file.
 - Existing predict route tests updated for the new fields.

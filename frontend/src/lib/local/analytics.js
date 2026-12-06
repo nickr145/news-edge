@@ -2,7 +2,7 @@
 // itself mirrored by ios/NewsEdge/Shared/Analytics.swift. Keep numerically in step with them
 // (sample std/cov, EWMA alpha 0.3). Sentiment is VADER, the backend's default engine.
 import vader from 'vader-sentiment'
-import { signalRule } from './signal'
+import { RULE_VERSION, signalRule } from './signal'
 
 export const mean = (v) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0)
 
@@ -123,7 +123,7 @@ export function priceFeatures(bars) {
 }
 
 /**
- * The on-device signal (rule_v3, see signal.js and the spec). `signal` is the recency-weighted sentiment over the chosen
+ * The on-device signal (rule_v4, see signal.js and the spec). `signal` is the recency-weighted sentiment over the chosen
  * horizon, `events` the deduplicated event count in that window, `closes` the daily closes (oldest first).
  */
 export function predict({ ticker, horizonDays, signal, events, closes, lastBarDay, ewma1d, ewma7d, sentimentVolatility, articleVolume24h, price, now = new Date() }) {
@@ -147,7 +147,7 @@ export function predict({ ticker, horizonDays, signal, events, closes, lastBarDa
       momentum_5d: price.momentum_5d,
       bb_position: price.bb_position,
       volume_ratio: price.volume_ratio,
-      __model: { version: 'rule_v3', reason: 'on_device_rule' }
+      __model: { version: RULE_VERSION, reason: 'on_device_rule' }
     },
     horizon_days: horizonDays
   }

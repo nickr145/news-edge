@@ -70,11 +70,19 @@ describe('signal card', () => {
   }
 
   it('a drop in strength after news arrives is explained on the card, with both numbers', () => {
-    const p = prediction(byName('thin_neutral_news_dilutes_only_a_little'))
+    const p = prediction(byName('conflict_that_still_ends_in_a_verdict'))
     const html = card(p)
     expect(html).toContain('0.60')
-    expect(html).toContain('0.51')
+    expect(html).toContain('0.54')
     expect(html).toContain(esc(signalView(p).explanation))
+  })
+
+  it('agreeing news that is weaker than the price vote is shown as such on the card, and explains nothing was lost', () => {
+    const p = prediction(byName('weaker_agreeing_news_cannot_lower_a_price_call'))
+    const html = card(p)
+    expect(html).toContain(esc(copy.agreement.weaker))
+    expect(signalView(p).strength).toBeGreaterThanOrEqual(signalView(p).priceOnlyStrength)
+    clean(html)
   })
 
   it('shows nothing for past calls until there is a summary, and no gap or placeholder in its place', () => {

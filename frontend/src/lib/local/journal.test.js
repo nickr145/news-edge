@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { predict, priceFeatures } from './analytics'
+import { RULE_VERSION } from './signal'
 import { JOURNAL_BARS, independentScored, loadJournal, matches, pastCalls, recordCall, saveJournal, scoreEntries } from './journal'
 
 const day = (i) => `2026-02-${String(i + 1).padStart(2, '0')}`
 const bar = (date, close) => ({ timestamp: `${date}T14:30:00.000Z`, close })
 const barsFrom = (closes) => closes.map((close, i) => bar(day(i), close))
-const call = (over = {}) => ({ ticker: 'AAPL', horizon: 5, day: day(0), call: 'RISE', lean: 0.5, lastBarDay: day(0), lastClose: 100, sigma: 0.01, ...over })
+const call = (over = {}) => ({ ticker: 'AAPL', horizon: 5, day: day(0), call: 'RISE', lean: 0.5, lastBarDay: day(0), lastClose: 100, sigma: 0.01, ruleVersion: RULE_VERSION, ...over })
 const scored = (i, over = {}) => ({ ...call({ day: day(i), lastBarDay: day(i) }), result: { r: 0.05, band: 0.011, matched: true, resolvedDay: day(i + 5) }, ...over })
 
 // A real prediction, as the route returns it. 2026-02-06 is a Friday.
@@ -20,6 +21,19 @@ describe('recording calls', () => {
     expect(e).toMatchObject({ ticker: 'AAPL', horizon: 5, day: '2026-02-06', call: 'RISE', lastBarDay: '2026-02-06', lastClose: 139 })
     expect(e.lean).toBeGreaterThan(0)
     expect(e.sigma).toBeGreaterThan(0)
+  })
+
+  it('records the version of the rule that made the call', () => {
+    expect(recordCall([], prediction())[0].ruleVersion).toBe(RULE_VERSION)
+    expect(recordCall([], prediction({ rule_version: 'rule_v3' }))[0].ruleVersion).toBe('rule_v3')
+    expect(recordCall([], prediction({ rule_version: undefined }))[0].ruleVersion).toBeNull() // unknown, so never counted
+  })
+
+  it('a rerun under a newer rule on the same bar replaces the older entry instead of sitting beside it', () => {
+    const old = recordCall([], prediction({ rule_version: 'rule_v3' }))
+    const next = recordCall(old, prediction())
+    expect(next).toHaveLength(1)
+    expect(next[0].ruleVersion).toBe(RULE_VERSION)
   })
 
   it('a rerun on the same bar overwrites, a different horizon does not', () => {
@@ -178,6 +192,16 @@ describe('independent calls and the summary', () => {
   it('different tickers and horizons are counted separately', () => {
     const list = [scored(0), scored(1), scored(0, { ticker: 'MSFT' }), scored(0, { horizon: 14, result: { r: 0, band: 0, matched: false, resolvedDay: day(14) } })]
     expect(independentScored(list)).toHaveLength(3)
+  })
+
+  it('counts only calls made by the current rule: older versions, other versions and unversioned entries are kept but not counted', () => {
+    const calls = (n, over) => Array.from({ length: n }, (_, k) => scored(0, { ticker: `T${k}${over.ruleVersion}`, ...over }))
+    const current = calls(20, { ruleVersion: RULE_VERSION })
+    const others = [...calls(15, { ruleVersion: 'rule_v3' }), ...calls(15, { ruleVersion: undefined }), ...calls(5, { ruleVersion: 'rule_v5' })]
+    expect(pastCalls([...current, ...others])).toMatchObject({ total: 20 })
+    expect(pastCalls(others)).toBeNull()                       // 35 scored calls, none from this rule
+    expect(pastCalls([...calls(19, { ruleVersion: RULE_VERSION }), ...others])).toBeNull() // 19 current + 35 others is still under 20
+    expect(independentScored(others)).toEqual([])
   })
 
   it('shows nothing below 20 scored calls, including an empty or half-written journal; shows from exactly 20', () => {

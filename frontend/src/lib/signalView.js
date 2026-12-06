@@ -4,6 +4,7 @@ import { SIGNAL_CONSTANTS as K } from './local/signal'
 import { copy } from './copy'
 
 const TONE = { RISE: 'rise', FALL: 'fall', STABLE: 'stable' }
+const AGREES = new Set(['same', 'weaker']) // news on the price vote's side, stronger or weaker than it
 const clamp01 = (x) => Math.max(0, Math.min(1, Number(x) || 0))
 
 /**
@@ -18,9 +19,10 @@ export function explainKind(p) {
   if (p.recommendation !== p.price_only_call) return 'verdict_changed'
   const delta = p.strength - p.price_only_strength
   // in thousandths: strengths are rounded to 3 places, so a gap of 0.020 must not depend on float noise
-  if (Math.round(Math.abs(delta) * 1000) <= Math.round(K.EXPLAIN_SAME * 1000)) return p.agreement === 'same' ? 'same_direction' : 'quiet'
+  if (Math.round(Math.abs(delta) * 1000) <= Math.round(K.EXPLAIN_SAME * 1000)) return AGREES.has(p.agreement) ? 'same_direction' : 'quiet'
   if (delta > 0) return 'raised'
-  return p.agreement === 'opposite' ? 'opposite' : p.agreement === 'neutral' ? 'diluted' : 'weaker'
+  // Only news against the price vote (or too small to count as a vote) can lower a call; agreeing news never does.
+  return p.agreement === 'opposite' ? 'opposite' : 'diluted'
 }
 
 function newsRow(p) {
@@ -59,7 +61,7 @@ export function signalView(p, { predicting = false } = {}) {
     price: priceRow(p),
     agreement: p.agreement,
     agreementText: copy.agreement[p.agreement],
-    agreementNote: p.agreement === 'same' ? copy.agreementNote : '',
+    agreementNote: AGREES.has(p.agreement) ? copy.agreementNote : '',
     explainKind: kind,
     explanation: copy.explain[kind]({ strength: p.strength, priceOnly: priceOnlyStrength, call: p.recommendation, priceOnlyCall: p.price_only_call, cap: K.ONE_INPUT_CAP }),
     priceOnlyStrength,

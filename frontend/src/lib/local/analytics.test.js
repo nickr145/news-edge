@@ -62,7 +62,7 @@ describe('analytics port', () => {
     expect(A.sourceWeight('Reuters')).toBe(1.25); expect(A.sourceWeight('Zacks')).toBe(1)
   })
 
-  it('prediction carries the rule_v3 fields', () => {
+  it('prediction carries the rule_v4 fields', () => {
     const closes = Array.from({ length: 40 }, (_, i) => 100 + i)
     const p = A.predict({ ticker: 'aapl', horizonDays: 5, signal: 0.3, events: 20, closes, lastBarDay: '2026-02-09', ewma1d: 0, ewma7d: 0, sentimentVolatility: 0, articleVolume24h: 0, price: A.priceFeatures([]) })
     expect(p.ticker).toBe('AAPL')
@@ -75,7 +75,7 @@ describe('analytics port', () => {
     expect(p.last_bar_day).toBe('2026-02-09')
     expect(p.confidence).toBeUndefined()
     expect(p.price_only_strength).toBe(0.6) // price alone: a lone input is capped at 0.60
-    expect(p.feature_importances.__model.version).toBe('rule_v3')
+    expect(p.feature_importances.__model.version).toBe('rule_v4')
   })
 
   it('last_close is the final close and last_bar_day is passed through untouched', () => {

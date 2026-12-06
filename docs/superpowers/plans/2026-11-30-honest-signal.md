@@ -1,14 +1,14 @@
-# Honest signal (rule_v3) Implementation Plan
+# Honest signal (rule_v4) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans (inline, one step at a time). This plan is NOT for subagent-driven execution: the user reviews after every step. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Replace the sentiment-only prediction rule with the approved two-vote lean (`rule_v3`), show both inputs on the Signal card at all times, add the past-calls journal, and change the wording, all on web only.
+**Goal:** Replace the sentiment-only prediction rule with the approved two-vote lean (`rule_v4`), show both inputs on the Signal card at all times, add the past-calls journal, and change the wording, all on web only.
 
 **Architecture:** A pure rule module (`signal.js`) tested against the shared fixtures in `data/signal_cases.json`. The predict route calls it and returns the new fields. A pure view-model (`signalView.js`) turns a prediction into display data, with every user-facing string in one `copy.js`, so wording is its own reviewable step. A pure journal module (`journal.js`) records and scores calls in `localStorage`.
 
 **Tech Stack:** React 18, Vite 7, vitest 4 (Node environment, no DOM), plain JS modules in `frontend/src`.
 
-**Spec:** `docs/superpowers/specs/2026-11-30-honest-signal-design.md` (approved). **Fixtures:** `data/signal_cases.json` (21 cases, 4 sweeps).
+**Spec:** `docs/superpowers/specs/2026-11-30-honest-signal-design.md` (approved). **Fixtures:** `data/signal_cases.json` (25 cases, 7 sweeps).
 
 ## Process rules
 
@@ -35,8 +35,8 @@
 | File | Action | Responsibility |
 |---|---|---|
 | `frontend/src/lib/local/signal.js` | create | `SIGNAL_CONSTANTS`, `sentimentVote`, `priceVote`, `signalRule` (pure) |
-| `frontend/src/lib/local/signal.test.js` | create | constants, 21 cases, 4 sweeps, two property grids |
-| `frontend/src/lib/local/analytics.js` | modify | `predict` builds the rule_v3 result via `signalRule` |
+| `frontend/src/lib/local/signal.test.js` | create | constants, 25 cases, 7 sweeps, property grids |
+| `frontend/src/lib/local/analytics.js` | modify | `predict` builds the rule_v4 result via `signalRule` |
 | `frontend/src/lib/local/client.js` | modify | predict route passes `events`, `closes`, `lastBarDay` |
 | `frontend/src/lib/local/analytics.test.js`, `client.test.js` | modify | update the old-rule assertions |
 | `frontend/src/lib/local/journal.js` | create | record, score, thin, summarise past calls; storage helpers (pure) |
@@ -99,7 +99,7 @@ const near = (actual, expected, path) => {
 }
 const EPS = 1e-9
 
-describe('rule_v3 against the shared fixtures', () => {
+describe('rule_v4 against the shared fixtures', () => {
   it('constants equal the shared file', () => {
     expect(SIGNAL_CONSTANTS).toEqual(cases.constants)
   })
@@ -131,7 +131,7 @@ describe('rule_v3 against the shared fixtures', () => {
   }
 })
 
-describe('rule_v3 properties', () => {
+describe('rule_v4 properties', () => {
   it('news alone never exceeds the lone-input cap, however strong or well covered', () => {
     const short = cases.cases.find((c) => c.name === 'not_enough_data').input.closes
     for (const events of [1, 3, 10, 20, 100, 1000]) {
@@ -184,7 +184,7 @@ Expected: FAIL with `Failed to resolve import "./signal"` (the module does not e
 - [ ] **1.3: Write the implementation** `frontend/src/lib/local/signal.js`
 
 ```js
-// rule_v3: a directional lean from two votes, news sentiment and price trend.
+// rule_v4: a directional lean from two votes, news sentiment and price trend.
 // Spec: docs/superpowers/specs/2026-11-30-honest-signal-design.md. Pure functions with no imports, so the Swift
 // port can follow it line by line. The constants mirror `constants` in data/signal_cases.json (a test checks).
 export const SIGNAL_CONSTANTS = {
@@ -266,14 +266,14 @@ export function signalRule({ horizonDays, signal, events, closes, rsi }) {
 - [ ] **1.4: Run the test and see it pass**
 
 Run: `cd frontend && npx vitest run src/lib/local/signal.test.js 2>&1 | tail -8`
-Expected: all pass (1 constants + 21 cases + 4 sweeps + 3 properties = 29 tests). If a case fails, compare with the reference expectations in `data/signal_cases.json` before changing anything; the cases are the contract.
+Expected: all pass (constants, 25 cases, 7 sweeps and the property tests; the counts changed when the news weight changed). If a case fails, compare with the reference expectations in `data/signal_cases.json` before changing anything; the cases are the contract.
 
 - [ ] **1.5: Run the full suite**
 
 Run: `cd frontend && npx vitest run 2>&1 | tail -4`
 Expected: 96 + 29 passed, 2 skipped.
 
-- [ ] **1.6: STOP.** Report to the user: files added, test counts, any deviation. Proposed commit (only after approval): `git add frontend/src/lib/local/signal.js frontend/src/lib/local/signal.test.js && git commit -m "rule_v3: pure signal rule tested against the shared fixtures"`.
+- [ ] **1.6: STOP.** Report to the user: files added, test counts, any deviation. Proposed commit (only after approval): `git add frontend/src/lib/local/signal.js frontend/src/lib/local/signal.test.js && git commit -m "rule_v4: pure signal rule tested against the shared fixtures"`.
 
 ---
 
@@ -287,14 +287,14 @@ Expected: 96 + 29 passed, 2 skipped.
 
 **Interfaces:**
 - Consumes: `signalRule` from Step 1.
-- Produces: `predict({ ticker, horizonDays, signal, events, closes, lastBarDay, ewma1d, ewma7d, sentimentVolatility, articleVolume24h, price, now })` returning every `signalRule` field, plus `events`, `sentiment_score` (the signal), `price_rsi`, `last_bar_day`, `last_close`, `feature_importances` (unchanged keys, `__model.version` is `'rule_v3'`), `horizon_days`, `id`, `ticker`, `predicted_at`. **`confidence` no longer exists.**
+- Produces: `predict({ ticker, horizonDays, signal, events, closes, lastBarDay, ewma1d, ewma7d, sentimentVolatility, articleVolume24h, price, now })` returning every `signalRule` field, plus `events`, `sentiment_score` (the signal), `price_rsi`, `last_bar_day`, `last_close`, `feature_importances` (unchanged keys, `__model.version` is `'rule_v4'`), `horizon_days`, `id`, `ticker`, `predicted_at`. **`confidence` no longer exists.**
 
 - [ ] **2.1: Update the tests first (they fail against the old rule).**
 
 In `analytics.test.js` replace the `'prediction rule'` test (lines 65 to 71) with:
 
 ```js
-  it('prediction carries the rule_v3 fields', () => {
+  it('prediction carries the rule_v4 fields', () => {
     const closes = Array.from({ length: 40 }, (_, i) => 100 + i)
     const p = A.predict({ ticker: 'aapl', horizonDays: 5, signal: 0.3, events: 20, closes, lastBarDay: '2026-02-09', ewma1d: 0, ewma7d: 0, sentimentVolatility: 0, articleVolume24h: 0, price: A.priceFeatures([]) })
     expect(p.ticker).toBe('AAPL')
@@ -306,21 +306,21 @@ In `analytics.test.js` replace the `'prediction rule'` test (lines 65 to 71) wit
     expect(p.last_close).toBe(139)
     expect(p.last_bar_day).toBe('2026-02-09')
     expect(p.confidence).toBeUndefined()
-    expect(p.feature_importances.__model.version).toBe('rule_v3')
+    expect(p.feature_importances.__model.version).toBe('rule_v4')
   })
 ```
 
 In `client.test.js` change the test at line 162 to read:
 
 ```js
-  it('subscribe is a no-op and predict returns the rule_v3 signal', async () => {
+  it('subscribe is a no-op and predict returns the rule_v4 signal', async () => {
     const closes = Array.from({ length: 40 }, (_, i) => 100 + i), stamps = closes.map((_, i) => 1767225600 + i * 86400)
     const { api } = make({ search: { body: search(items) }, gnews: 'down', chart: { body: chart(closes, stamps) } })
     expect((await api.post('/api/news/subscribe/AAPL', null, { params: {} })).data.ok).toBe(true)
     const { data: p } = await api.post('/api/predict/AAPL/sync', { horizon_days: 14 })
     expect(p.horizon_days).toBe(14)
     expect(['RISE', 'STABLE', 'FALL']).toContain(p.recommendation)
-    expect(p.feature_importances.__model.version).toBe('rule_v3')
+    expect(p.feature_importances.__model.version).toBe('rule_v4')
     expect(typeof p.strength).toBe('number')
     expect(p.confidence).toBeUndefined()
     expect(p.last_bar_day).toMatch(/^\d{4}-\d{2}-\d{2}$/)
@@ -346,7 +346,7 @@ and replace the test `'the 1 / 5 / 14 day horizons give different recommendation
   })
 ```
 
-Also in `client.test.js`, next to the `predict returns the rule_v3 signal` test, add this one. A wrong `last_close` or `last_bar_day` would silently corrupt every journal entry, so it uses a final bar that is *not* the highest close and not the first or second to last:
+Also in `client.test.js`, next to the `predict returns the rule_v4 signal` test, add this one. A wrong `last_close` or `last_bar_day` would silently corrupt every journal entry, so it uses a final bar that is *not* the highest close and not the first or second to last:
 
 ```js
   it('last_close and last_bar_day come from the final bar (the journal scores against them)', async () => {
@@ -359,7 +359,7 @@ Also in `client.test.js`, next to the `predict returns the rule_v3 signal` test,
   })
 ```
 
-and in `analytics.test.js` add, after the `'prediction carries the rule_v3 fields'` test:
+and in `analytics.test.js` add, after the `'prediction carries the rule_v4 fields'` test:
 
 ```js
   it('last_close is the final close and last_bar_day is passed through untouched', () => {
@@ -386,7 +386,7 @@ and replace the doc comment and `predict` (lines 124 to 150) with:
 
 ```js
 /**
- * The on-device signal (rule_v3, see signal.js and the spec). `signal` is the recency-weighted sentiment over the chosen
+ * The on-device signal (rule_v4, see signal.js and the spec). `signal` is the recency-weighted sentiment over the chosen
  * horizon, `events` the deduplicated event count in that window, `closes` the daily closes (oldest first).
  */
 export function predict({ ticker, horizonDays, signal, events, closes, lastBarDay, ewma1d, ewma7d, sentimentVolatility, articleVolume24h, price, now = new Date() }) {
@@ -410,7 +410,7 @@ export function predict({ ticker, horizonDays, signal, events, closes, lastBarDa
       momentum_5d: price.momentum_5d,
       bb_position: price.bb_position,
       volume_ratio: price.volume_ratio,
-      __model: { version: 'rule_v3', reason: 'on_device_rule' }
+      __model: { version: 'rule_v4', reason: 'on_device_rule' }
     },
     horizon_days: horizonDays
   }
@@ -441,7 +441,7 @@ Expected: all pass. If the horizon test's `d1.events` is not 1, print the route 
 Run: `cd frontend && npm run build 2>&1 | tail -4`
 Expected: build succeeds.
 
-- [ ] **2.7: STOP.** Report. Tell the user that until Step 5 the strip shows "0% confidence" and the card falls back to its old bar view (no user-facing build is shipped between steps; this is a local branch). Proposed commit: `git add -A frontend docs && git commit -m "Predict route returns the rule_v3 signal"` (stage only the files listed above).
+- [ ] **2.7: STOP.** Report. Tell the user that until Step 5 the strip shows "0% confidence" and the card falls back to its old bar view (no user-facing build is shipped between steps; this is a local branch). Proposed commit: `git add -A frontend docs && git commit -m "Predict route returns the rule_v4 signal"` (stage only the files listed above).
 
 ---
 
@@ -1186,6 +1186,8 @@ This step changes only strings and the tests that pin them. No logic, no layout.
 - Modify: `frontend/src/pages/TickerPage.jsx` (error string from `copy.error`)
 
 - [ ] **7.0: Also in this step: the header quote label.** The strip says "Last daily close" next to the price, but while the market is open that price is intraday (the forming bar). Add a key `quoteLabel` to `copy.js` and use it in `VerdictStrip.jsx`: "Latest price (market open)" while the quote's bar is still forming and "Last daily close" otherwise. `useQuote`/`quoteFromBars` need to pass through whether the last bar is `partial` (the source already flags it); add a view-level test for both labels before changing the component.
+
+- [ ] **7.0b: Also in this step: a Stable strength must never display as the threshold.** The rule rounds `strength` to three places but decides the verdict on the unrounded lean, so a Stable lean of 0.2497 (AMD 5-day on 2026-12-05) is returned as `strength: 0.25` with `STABLE`, and the card shows "0.25" next to "No clear lean", which reads as a call at the threshold. Display fix, in the view-model and `copy.js` (not the rule): for a Stable call show the strength cut off, not rounded, at two places and never above 0.24 (0.2497 shows "0.24"), or show it as "just under 0.25". Apply it everywhere the number is printed for a Stable call: the strength line, the meter's screen-reader label, and the explanation line (both "Price alone" and "With news" when either side is Stable). Tests first: a Stable prediction with `strength: 0.25` shows "0.24" and never "0.25"; a Rise at exactly 0.25 still shows "0.25"; 0.2 shows "0.20" unchanged.
 
 - [ ] **7.1: Write the failing test** `frontend/src/lib/copy.test.js`
 

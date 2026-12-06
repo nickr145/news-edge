@@ -1,6 +1,6 @@
 // The signal journal: each call is saved on the device and scored once the price has had `horizon` bars to move.
 // Spec: "Signal journal". Pure functions over an array of entries, plus two storage helpers that never throw.
-import { SIGNAL_CONSTANTS as K } from './signal'
+import { RULE_VERSION, SIGNAL_CONSTANTS as K } from './signal'
 
 const KEY = 'ne.journal.v1'
 export const JOURNAL_BARS = 400 // bars the page asks for when scoring: a slice of history it already cached
@@ -27,7 +27,8 @@ export function recordCall(entries, p) {
   if (!p.last_bar_day || !(p.last_close > 0) || !(p.price_daily_sigma > 0)) return entries
   const entry = {
     ticker: p.ticker, horizon: p.horizon_days, day: String(p.predicted_at).slice(0, 10), call: p.recommendation, lean: p.lean,
-    lastBarDay: p.last_bar_day, lastClose: p.last_close, sigma: p.price_daily_sigma
+    lastBarDay: p.last_bar_day, lastClose: p.last_close, sigma: p.price_daily_sigma,
+    ruleVersion: p.rule_version ?? null // which rule made the call; only calls by the current rule count in the track record
   }
   const same = (e) => e.ticker === entry.ticker && e.horizon === entry.horizon && e.lastBarDay === entry.lastBarDay
   return [...entries.filter((e) => !same(e)), entry]
@@ -54,11 +55,15 @@ export function scoreEntries(entries, ticker, bars) {
   return changed ? next : entries
 }
 
-/** Scored calls, thinned per ticker and horizon so no two counted calls share a price window. */
+/**
+ * Scored calls made by the current rule, thinned per ticker and horizon so no two counted calls share a price window.
+ * Entries from another rule version (or from before versions were saved) stay in storage but are not counted: the
+ * track record says how well this rule did, not how well an earlier one did.
+ */
 export function independentScored(entries) {
   const groups = new Map()
   for (const e of entries) {
-    if (!e.result || !e.lastBarDay || !e.result.resolvedDay) continue
+    if (e.ruleVersion !== RULE_VERSION || !e.result || !e.lastBarDay || !e.result.resolvedDay) continue
     const key = `${e.ticker}|${e.horizon}`
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key).push(e)
