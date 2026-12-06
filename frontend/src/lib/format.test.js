@@ -72,14 +72,13 @@ describe('the strength and the votes print through cut2, everywhere', () => {
   it('the meter label, the explanation lines, the cap note and the vote in the news row', () => {
     expect(copy.meterLabel(0.699)).toContain('0.69')
     expect(copy.meterLabel(0.249)).toContain('0.24')
-    expect(copy.strengthLine({ label: 'weak', horizon: 5, strength: 0.249 })).toContain('0.24')
-    expect(copy.strengthLine({ label: 'weak', horizon: 5, strength: 0.249 })).not.toContain('0.25')
+    expect(copy.strengthLine({ label: 'Weak lean', horizon: 5, strength: 0.249 })).toBe('Weak lean (5-day setting)') // the line carries no number; the meter label and the explanation lines do
     for (const kind of ['opposite', 'diluted', 'raised']) {
       const text = copy.explain[kind]({ strength: 0.249, priceOnly: 0.699 })
       expect(text, kind).toContain('0.24'); expect(text, kind).toContain('0.69')
       expect(text, kind).not.toMatch(/0\.25|0\.70/)
     }
-    expect(copy.explain.verdict_changed({ strength: 0.249, priceOnly: 0.271, call: 'STABLE', priceOnlyCall: 'RISE' })).toMatch(/0\.27.*0\.24/)
+    expect(copy.explain.verdict_changed({ strength: 0.249, priceOnly: 0.271, call: 'STABLE', priceOnlyCall: 'RISE' })).toMatch(/strength 0\.27\).*strength 0\.24\)/)
     expect(copy.explain.one_input({ cap: 0.6 })).toContain('0.60')
     expect(copy.news.active({ signal: -0.0198, events: 1000, vote: -0.099 })).toContain('vote −0.09')
     expect(copy.news.active({ signal: -0.0198, events: 1000, vote: -0.099 })).not.toContain('0.10')

@@ -178,21 +178,6 @@ describe('signalView: details the fixtures do not reach', () => {
   })
 })
 
-describe('interim copy', () => {
-  // Step 7 rewrites the wording that exists today (the LEGACY keys). Everything introduced since must already be free of the retired words.
-  const LEGACY = new Set(['stripEmpty', 'cardEmpty', 'button', 'error', 'reads'])
-  const sample = { signal: 0.062, events: 38, vote: 0, weight: 0.93, bars: 10, ret: -0.021, typical: 0.034, strength: 0.51, priceOnly: 0.6, cap: 0.6, label: 'weak', horizon: 5, matched: 11, total: 24, chance: 8 }
-  const call = (fn) => { for (const arg of [{ ...sample }, 0.42]) { try { const v = fn(arg); if (typeof v === 'string') return [v] } catch { /* wrong argument shape */ } } return [] }
-  const strings = (node) => (typeof node === 'string' ? [node] : typeof node === 'function' ? call(node) : node && typeof node === 'object' ? Object.values(node).flatMap(strings) : [])
-
-  it('new strings never say confidence or prediction', () => {
-    for (const [key, value] of Object.entries(copy)) {
-      if (LEGACY.has(key)) continue
-      for (const text of strings(value)) expect(text, key).not.toMatch(/confidence|prediction|predict\b/i)
-    }
-  })
-})
-
 describe('explainKind: derived from the rule with and without the news, comparing verdict and strength', () => {
   // KO on a 5-day horizon: price alone says Fall at 0.465 (price vote -0.465); a 10-bar slide in a ticker with a 1% daily swing.
   const closes = (() => { const c = Array.from({ length: 60 }, (_, i) => 100 * (1 + 0.01 * (i % 2 ? 1 : -1))); for (let i = 0; i < 10; i++) c.push(c[c.length - 1] * (1 - 0.0055915)); return c })()
@@ -228,8 +213,8 @@ describe('explainKind: derived from the rule with and without the news, comparin
     const v = signalView(prediction(flat))
     expect([v.call, signalRule({ horizonDays: 5, signal: 0, events: 0, closes: flat.input.closes, rsi: 50 }).recommendation]).toEqual(['RISE', 'STABLE'])
     expect(v.explainKind).toBe('verdict_changed')
-    expect(v.explanation).toContain(`${copy.verdict.STABLE} 0.00`)
-    expect(v.explanation).toContain(`${copy.verdict.RISE} 0.27`)
+    expect(v.explanation).toContain(`${copy.verdict.STABLE} (strength 0.00)`)
+    expect(v.explanation).toContain(`${copy.verdict.RISE} (strength 0.27)`)
   })
 
   it('quiet means the same verdict and the same strength with and without the news', () => {
@@ -401,10 +386,10 @@ describe('opposing news under the vote floor that changes the call: the verdict 
   it('Rise 0.27 becomes Stable 0.23 (0.238 cut off): the direction row says opposite, and the explanation says it changed the call', () => {
     expect(v.news.vote).toBe(-0.099)
     expect(v.priceOnlyStrength).toBe(0.271)
-    expect([v.word, v.strengthLabel, v.strengthText]).toEqual(['Stable', 'none', 'Strength 0.23 · 5-day'])
+    expect([v.word, v.strengthLabel, v.strengthText]).toEqual(['No clear lean', 'none', '(5-day setting)'])
     expect(v.agreement).toBe('neutral')
     expect(v.explainKind).toBe('verdict_changed')
-    expect(v.explanation).toBe('News changed the call. Price alone: Rise 0.27. With news: Stable 0.23.')
+    expect(v.explanation).toBe('News changed the call. Price alone would give Leans up (strength 0.27); with news it is No clear lean (strength 0.23).')
     // A verdict change wins over the neutral wording: the row must not call the news typical while the line under it says
     // the news changed the call, so when the news vote is the small one the direction row reads "Opposite directions".
     expect(v.agreementText).toBe(copy.agreement.opposite)

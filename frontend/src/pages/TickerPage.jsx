@@ -10,6 +10,7 @@ import { TICKERS } from '../data/tickers'
 import { useJournal } from '../hooks/useJournal'
 import { useWatchlist } from '../hooks/useWatchlist'
 import { api } from '../lib/api'
+import { copy } from '../lib/copy'
 import { quoteFromBars } from '../lib/format'
 
 export default function TickerPage() {
@@ -96,7 +97,7 @@ export default function TickerPage() {
       journal.record(queued.data)
       setError(null)
     } catch {
-      if (id === predictionRequest.current) setError('Prediction failed. Please try again.')
+      if (id === predictionRequest.current) setError(copy.error)
     } finally {
       if (id === predictionRequest.current) setPredicting(false)
     }

@@ -4,6 +4,7 @@ import cases from '../../../data/signal_cases.json'
 import { copy } from '../lib/copy'
 import { predict } from '../lib/local/analytics'
 import { signalView } from '../lib/signalView'
+import HowItReads from './HowItReads'
 import PredictionCard from './PredictionCard'
 import VerdictStrip from './VerdictStrip'
 
@@ -219,5 +220,20 @@ describe('verdict strip', () => {
     expect(html).toContain('$100.00')
     expect(html).toContain('+1.00')
     expect(strip(null, { quote: null })).toContain('No price data')
+  })
+})
+
+describe('the final wording reaches the screen', () => {
+  const p = prediction(byName('news_and_price_agree'))
+
+  it('the home-page explainer, the strip and the card render the approved strings', () => {
+    expect(renderToStaticMarkup(<HowItReads />)).toContain(esc(copy.reads.signalBody))
+    const s = strip(p)
+    for (const text of [copy.strengthNote, copy.verdict[p.recommendation], copy.strengthWord[p.strength_label]]) expect(s, text).toContain(esc(text))
+    const c = card(p, { pastCalls: { matched: 11, total: 24, chance: 8 } })
+    for (const text of [copy.ruleLine, copy.button.again, copy.rowDirection, copy.pastCalls({ matched: 11, total: 24, chance: 8 }), copy.pastCallsTooltip, copy.news.tooltip]) expect(c, text).toContain(esc(text))
+    expect(card(null)).toContain(esc(copy.cardEmpty))
+    expect(card(null)).toContain(esc(copy.button.idle))
+    expect(strip(null)).toContain(esc(copy.stripEmpty))
   })
 })

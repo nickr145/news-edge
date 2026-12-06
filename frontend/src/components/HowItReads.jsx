@@ -1,3 +1,5 @@
+import { copy } from '../lib/copy'
+
 const ITEMS = [
   {
     title: 'News that never names the company',
@@ -9,7 +11,7 @@ const ITEMS = [
   },
   {
     title: 'A signal that shows its work',
-    body: 'Each stock gets a Rise, Stable or Fall call for 1, 5 or 14 days, with the inputs that pushed it there.',
+    body: copy.reads.signalBody,
   },
 ]
 
