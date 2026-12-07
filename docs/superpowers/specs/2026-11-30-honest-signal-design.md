@@ -1,6 +1,6 @@
 # Honest signal (rule_v5): design
 
-Branch: `signal/honest-rule`. Status: draft for review. Web first; iOS is a separate follow-up PR.
+Branch: `signal/honest-rule`. Status: built on this branch for review (rule_v5). Web first; iOS is a separate follow-up PR.
 
 ## Problem
 
@@ -127,7 +127,7 @@ The verdict and the label are decided from the stored (rounded) strength, never 
 
 **RSI** never changes the verdict. Above 70 adds `overbought`, below 30 adds `oversold`.
 
-Output: the existing fields plus `strength`, `strength_label`, `votes: {sentiment, price}`, `sentiment_weight`, `agreement`, `rsi_note`, `price_lookback_bars` (L), `price_return` (r, a fraction), `price_typical_move` (sigma * sqrt(L), a fraction), and `__model: { version: 'rule_v4' }` (kept under `feature_importances`, where the card already looked for it). The route also returns `events` (the deduplicated event count the weight was computed from), `lean` (signed), `price_only_strength` and `price_only_call` (what price alone would give: the same rule run again with the news removed, not a second copy of the formula; both null without a price vote), and `rule_version`, and, for the journal, `price_daily_sigma`, `last_bar_day` and `last_close` (the date and close of the last **completed** bar). `confidence` is removed. The shared cases check the rule's own fields (`recommendation`, `strength`, `strength_label`, `votes`, `sentiment_weight`, `agreement`, `rsi_note` and the three price fields); `price_only_strength` and `price_only_call` are checked by a test that re-runs the rule without the news.
+Output: the existing fields plus `strength`, `strength_label`, `votes: {sentiment, price}`, `sentiment_weight`, `agreement`, `rsi_note`, `price_lookback_bars` (L), `price_return` (r, a fraction), `price_typical_move` (sigma * sqrt(L), a fraction), and `__model: { version: 'rule_v5' }` (kept under `feature_importances`, where the card already looked for it). The route also returns `events` (the deduplicated event count the weight was computed from), `lean` (signed), `price_only_strength` and `price_only_call` (what price alone would give: the same rule run again with the news removed, not a second copy of the formula; both null without a price vote), and `rule_version`, and, for the journal, `price_daily_sigma`, `last_bar_day` and `last_close` (the date and close of the last **completed** bar). `confidence` is removed. The shared cases check the rule's own fields (`recommendation`, `strength`, `strength_label`, `votes`, `sentiment_weight`, `agreement`, `rsi_note` and the three price fields); `price_only_strength` and `price_only_call` are checked by a test that re-runs the rule without the news.
 
 ### Constants (one block, all guesses)
 
@@ -224,8 +224,8 @@ A call **matches** if Rise and `r > +band`, Fall and `r < -band`, or Stable and 
 - Show nothing until there are **20 scored calls (non-overlapping per ticker and horizon)** (`JOURNAL_MIN_CALLS`). This thinning is per ticker and horizon only. Calls on different horizons of the same ticker, and calls on different tickers, still share market moves, so 20 such calls hold fewer independent observations than the count suggests.
 - Show the result next to the **chance baseline**: "Past calls: 11 of 24 matched; chance alone gives about 8". The 8 is `24 * baseline`.
 - The baseline is the average, over those calls, of the chance a call of that type would match under zero drift and normal returns with the band above: Rise 30.9%, Fall 30.9%, Stable 38.3% (`CHANCE_*`). A history of mostly Stable calls therefore has a baseline near 38%, not 33%.
-- The baseline is approximate: real returns have drift and fat tails. The tooltip says so.
-- **This line is feedback, not proof.** With a few dozen calls, 11 matches against 8 expected by chance is within what luck produces (the standard error at 24 calls is about 2.3 matches). The line says nothing about skill until the sample is much larger, and the tooltip says so.
+- The baseline is approximate: real returns have drift and fat tails. The tooltip says so ("the chance figure assumes no drift, so it is approximate").
+- **This line is feedback, not proof.** With a few dozen calls, 11 matches against 8 expected by chance is within what luck produces (the standard error at 24 calls is about 2.3 matches). The line says nothing about skill until the sample is much larger. The tooltip says "Feedback, not proof. Small samples are noisy"; it names no sample size.
 
 The journal grows only when someone opens tickers. That is a real limit of the client-side choice (below).
 
@@ -267,9 +267,9 @@ date, ticker, signal_1d, signal_5d, signal_14d, events_1d, events_5d, events_14d
 
 `signal_Nd` is the value the rule reads as `signal` for an N-day horizon, and `events_Nd` is the value it reads as `events`, so `w = events / (events + 3)` can be recomputed. `articles_1d` is the raw article count behind the 1-day events. A day already in the file is skipped. The script keeps its news cache in memory for the run; without that, only the first call per ticker would see the one-time indirect-news searches and the horizons would not be comparable.
 
-**Parity with the app.** The logger runs the app's own code (`createLocalApi`), and its `signal_5d` equals the app's 5-day sentiment signal exactly (the card's "Sentiment signal (5-day)" row is the same `signalOf` call, checked on NVDA, AAPL, XOM and SPY). Two differences remain:
+**Parity with the app.** The logger runs the app's own code (`createLocalApi`), and its `signal_5d` equals the app's 5-day sentiment signal exactly (the signal in the card's news row, "Signal +0.xxx from N events", is the same `signalOf` call, checked on NVDA, AAPL, XOM and SPY). Two differences remain:
 
-- **Grouping.** In a browser the app groups events with MiniLM embeddings when the model loads (`events.semantic.mode` is `on` in `data/news_config.json`). Node has no embedder, so the logger groups lexically. Event counts and signals can therefore differ a little from what the UI shows. To compare: open a ticker, set Horizon to 5 days, and read "Sentiment signal (5-day)" on the Signal card; compare it with `signal_5d` from the same hour. The "Stories" figure in the Sentiment panel uses the Window selector (7, 30 or 90 days), so it is not comparable to `events_5d`.
+- **Grouping.** In a browser the app groups events with MiniLM embeddings when the model loads (`events.semantic.mode` is `on` in `data/news_config.json`). Node has no embedder, so the logger groups lexically. Event counts and signals can therefore differ a little from what the UI shows. To compare: open a ticker, set Horizon to 5 days, and read the signal in the news row of the Signal card ("Signal +0.xxx from N events"); compare it with `signal_5d` from the same hour. The "Stories" figure in the Sentiment panel uses the Window selector (7, 30 or 90 days), so it is not comparable to `events_5d`.
 - **Run-to-run noise.** The news sources return slightly different items from one call to the next. Same-day repeats differed by up to 0.03 in signal (NVDA 0.1025 then 0.1168, XOM -0.1704 then -0.1384) and event counts by several (XOM 27 then 19). The log's bias and spread estimates carry noise of that size, which is a reason to average over about two weeks before changing any constant.
 
 In about two weeks, recompute the mean, median and spread of `signal_5d` and the share of tickers inside the dead zone, and update `SENT_BIAS`, `SENT_FULL` and `EVIDENCE_K` if they moved. Running it once a day is a scheduling choice (launchd on the user's machine, 17:00); the script itself does not schedule anything. It reads market data through the deployed proxy, as the app does.
