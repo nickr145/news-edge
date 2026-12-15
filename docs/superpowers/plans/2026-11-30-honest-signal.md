@@ -23,7 +23,7 @@
 ## Global Constraints
 
 - Branch `signal/honest-rule`. **No iOS work. No push. No merge.**
-- **Stop after every step** and report what changed. Do not start the next step until the user says to. Commit only when the user approves that step (one commit per step, message given in the step). Commit messages carry no `Co-Authored-By` trailer and no Claude footer.
+- **Stop after every step** and report what changed. Do not start the next step until the user says to. Commit only when the user approves that step (one commit per step, message given in the step). Commit messages carry no `Co-Authored-By` trailer and no tool footer.
 - **Tests first** in every step that has logic: write the test, run it, see it fail for the stated reason, then implement, then see it pass.
 - **Copy is its own step (Step 7).** Steps 4 to 6 use the interim strings in `copy.js` and never hard-code a user-facing string in a component or in logic.
 - The Signal card renders the news row and the price row **at all times** (also when one input is missing, and before the first result), and explains on screen why strength is lower than price alone when news pulls it down.
