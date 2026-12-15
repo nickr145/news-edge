@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import handler from '../../../../api/proxy.mjs'
+import { priceFeatures } from './analytics'
 import { createLocalApi } from './client'
 import { createSources } from './sources'
 
@@ -64,6 +65,13 @@ describe('bars', () => {
     const { api } = make({ chart: { body: chart([1, null, 3], [1767225600, 1767312000, 1767398400]) } })
     const { data } = await api.get('/api/price/AAPL/bars', { params: { limit: 10 } })
     expect(data.map((b) => b.close)).toEqual([1, 3])
+  })
+  it('limit only slices: 400 on a 300-bar history returns all 300, 30 returns the last 30', async () => {
+    const closes = Array.from({ length: 300 }, (_, i) => 100 + i)
+    const stamps = closes.map((_, i) => 1735689600 + i * 86400)
+    const { api } = make({ chart: { body: chart(closes, stamps) } })
+    expect((await api.get('/api/price/AAPL/bars', { params: { limit: 400 } })).data).toHaveLength(300)
+    expect((await api.get('/api/price/AAPL/bars', { params: { limit: 30 } })).data.map((b) => b.close)).toEqual(closes.slice(-30))
   })
   it('falls back Yahoo -> Nasdaq -> cache -> error', async () => {
     const storage = memStorage()
@@ -159,20 +167,80 @@ describe('endpoints', () => {
     expect(t.points[1].bucket.slice(0, 10)).toBe('2026-11-11')
     expect(t.points[1].mean_compound).toBeCloseTo((0.8 - 0.75 * (1 + 0.5 * Math.log(2))) / (1 + (1 + 0.5 * Math.log(2))), 9)
   })
-  it('subscribe is a no-op and predict returns the fallback rule', async () => {
+  it('subscribe is a no-op and predict returns the rule_v5 signal', async () => {
     const closes = Array.from({ length: 40 }, (_, i) => 100 + i), stamps = closes.map((_, i) => 1767225600 + i * 86400)
     const { api } = make({ search: { body: search(items) }, gnews: 'down', chart: { body: chart(closes, stamps) } })
     expect((await api.post('/api/news/subscribe/AAPL', null, { params: {} })).data.ok).toBe(true)
     const { data: p } = await api.post('/api/predict/AAPL/sync', { horizon_days: 14 })
     expect(p.horizon_days).toBe(14)
     expect(['RISE', 'STABLE', 'FALL']).toContain(p.recommendation)
-    expect(p.feature_importances.__model.version).toBe('fallback_rule_v2')
+    expect(p.feature_importances.__model.version).toBe('rule_v5')
+    expect(typeof p.strength).toBe('number')
+    expect(p.confidence).toBeUndefined()
+    expect(p.last_bar_day).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(p.last_close).toBe(139)
+  })
+  it('last_close and last_bar_day come from the final bar (the journal scores against them)', async () => {
+    const closes = [...Array.from({ length: 39 }, (_, i) => 100 + i), 120] // the last bar is lower than the one before it
+    const stamps = closes.map((_, i) => 1767225600 + i * 86400)
+    const { api } = make({ search: { body: search(items) }, gnews: 'down', chart: { body: chart(closes, stamps) } })
+    const { data: p } = await api.post('/api/predict/AAPL/sync', { horizon_days: 5 })
+    expect(p.last_close).toBe(120)
+    expect(p.last_bar_day).toBe(new Date(stamps[39] * 1000).toISOString().slice(0, 10))
   })
   it('subscribe/predict stay wired when the horizon is omitted (defaults to 5 days)', async () => {
     const closes = Array.from({ length: 40 }, (_, i) => 100 + i), stamps = closes.map((_, i) => 1767225600 + i * 86400)
     const { api } = make({ search: { body: search(items) }, gnews: 'down', chart: { body: chart(closes, stamps) } })
     expect((await api.post('/api/predict/AAPL/sync', {})).data.horizon_days).toBe(5)
   })
+  describe('the bar still forming during market hours', () => {
+    // Yahoo includes today's bar while the session is open; its close is the latest price, not a close.
+    const OPEN = Date.parse('2026-11-12T14:30:00Z') / 1000, CLOSE = OPEN + 6.5 * 3600
+    const closes = [...Array.from({ length: 39 }, (_, i) => 100 + i), 120] // the last bar is today's, still forming
+    const stamps = closes.map((_, i) => OPEN - (39 - i) * 86400)
+    const chartWithSession = JSON.stringify({ chart: { result: [{ meta: { currentTradingPeriod: { regular: { start: OPEN, end: CLOSE } } }, timestamp: stamps, indicators: { quote: [{ open: closes, high: closes, low: closes, close: closes, volume: closes.map(() => 1) }] } }] } })
+    const apiAt = (clock) => make({ search: { body: search(items) }, gnews: 'down', chart: { body: chartWithSession } }, { now: () => new Date(clock) }).api
+    const dayOf = (i) => new Date(stamps[i] * 1000).toISOString().slice(0, 10)
+
+    it('while the session is open, the signal and the journal fields come from the last completed bar', async () => {
+      const { data: p } = await apiAt('2026-11-12T18:00:00Z').post('/api/predict/AAPL/sync', { horizon_days: 5 })
+      expect(p.last_close).toBe(138)               // yesterday's close, not today's 120
+      expect(p.last_bar_day).toBe(dayOf(38))
+    })
+
+    it('after the close, and before the open, the bar is final and is used', async () => {
+      const after = (await apiAt('2026-11-12T22:00:00Z').post('/api/predict/AAPL/sync', { horizon_days: 5 })).data
+      expect([after.last_bar_day, after.last_close]).toEqual([dayOf(39), 120])
+      const before = (await apiAt('2026-11-12T12:00:00Z').post('/api/predict/AAPL/sync', { horizon_days: 5 })).data
+      expect([before.last_bar_day, before.last_close]).toEqual([dayOf(39), 120]) // a response that already has the bar before the open is not "forming"
+    })
+
+    it('the price features (RSI and the rest) are computed from completed bars too', async () => {
+      const { data: p } = await apiAt('2026-11-12T18:00:00Z').post('/api/predict/AAPL/sync', { horizon_days: 5 })
+      const bar = (c, i) => ({ timestamp: new Date(stamps[i] * 1000).toISOString(), close: c, volume: 1 })
+      expect(p.price_rsi).toBeCloseTo(priceFeatures(closes.slice(0, 39).map(bar)).rsi_14, 9)
+      expect(p.price_rsi).not.toBeCloseTo(priceFeatures(closes.map(bar)).rsi_14, 3)
+    })
+
+    it('a last bar from an earlier day is final even while the session is open (today\'s bar has not appeared yet)', async () => {
+      const yesterday = closes.slice(0, 39), yStamps = stamps.slice(0, 39)
+      const chartNoToday = JSON.stringify({ chart: { result: [{ meta: { currentTradingPeriod: { regular: { start: OPEN, end: CLOSE } } }, timestamp: yStamps, indicators: { quote: [{ open: yesterday, high: yesterday, low: yesterday, close: yesterday, volume: yesterday.map(() => 1) }] } }] } })
+      const { api } = make({ search: { body: search(items) }, gnews: 'down', chart: { body: chartNoToday } }, { now: () => new Date('2026-11-12T18:00:00Z') })
+      const { data: p } = await api.post('/api/predict/AAPL/sync', { horizon_days: 5 })
+      expect([p.last_bar_day, p.last_close]).toEqual([dayOf(38), 138])
+      expect((await api.get('/api/price/AAPL/bars', { params: { limit: 100 } })).data.some((b) => b.partial)).toBe(false)
+    })
+
+    it('the bars route still returns the forming bar (the chart and the quote use it), flagged', async () => {
+      const bars = (await apiAt('2026-11-12T18:00:00Z').get('/api/price/AAPL/bars', { params: { limit: 100 } })).data
+      expect(bars).toHaveLength(40)
+      expect(bars.at(-1).partial).toBe(true)
+      expect(bars.slice(0, -1).some((b) => b.partial)).toBe(false)
+      const closed = (await apiAt('2026-11-12T22:00:00Z').get('/api/price/AAPL/bars', { params: { limit: 100 } })).data
+      expect(closed.at(-1).partial).toBeUndefined()
+    })
+  })
+
   it('unknown routes fail loudly', async () => {
     await expect(setup().api.get('/api/nope')).rejects.toThrow(/No local handler/)
   })
@@ -261,15 +329,30 @@ describe('recency-weighted sentiment', () => {
   const closes = Array.from({ length: 40 }, (_, i) => 100 + i), stamps = closes.map((_, i) => 1767225600 + i * 86400)
   const setup = () => make({ search: { body: search(mood) }, gnews: 'down', chart: { body: chart(closes, stamps) } })
 
-  it('the 1 / 5 / 14 day horizons give different recommendations', async () => {
+  it('the 1 / 5 / 14 day horizons use different news windows and different price lookbacks', async () => {
     const { api } = setup()
     const rec = async (h) => (await api.post('/api/predict/AAPL/sync', { horizon_days: h })).data
     const [d1, d5, d14] = [await rec(1), await rec(5), await rec(14)]
-    expect([d1.recommendation, d5.recommendation, d14.recommendation]).toEqual(['FALL', 'STABLE', 'RISE'])
-    expect(d1.sentiment_score).toBeCloseTo(-0.6, 9)            // only the fresh negative is inside 1 day
+    expect([d1, d5, d14].map((d) => d.price_lookback_bars)).toEqual([5, 10, 28])
+    expect(d1.sentiment_score).toBeCloseTo(-0.6, 9)               // only the fresh negative is inside 1 day
+    expect(d1.events).toBe(1)
+    expect(d1.votes.sentiment).toBe(-1)                           // -0.6 / 0.20, clamped
     expect(d1.sentiment_score).toBeLessThan(d5.sentiment_score)
-    expect(d5.sentiment_score).toBeLessThan(d14.sentiment_score) // a longer horizon lets the older positives count
-    expect(d1.confidence).toBeCloseTo(0.52 + 0.6 * 0.35, 9)
+    expect(d5.sentiment_score).toBeLessThan(d14.sentiment_score)  // a longer horizon lets the older positives count
+    expect(d1.events).toBeLessThan(d14.events)
+    expect(d1.votes.price).toBe(1)                                // steadily rising closes
+  })
+
+  it('each horizon counts its own events: 1, 3 and 6 at 1, 5 and 14 days, with matching weights', async () => {
+    // 1 story 1h old, 2 stories 3 days old, 3 stories 9 days old (all different stories), so the three horizons see 1, 3 and 6
+    const stories = [[H, ['AAPL bad flash']], [3 * D, ['AAPL good record iphone sales', 'AAPL good services revenue growth']],
+      [9 * D, ['AAPL good big buyback announced', 'AAPL good new chip unveiled', 'AAPL good dividend raised again']]]
+    const spread = stories.flatMap(([age, titles]) => titles.map((title) => ({ title, time: new Date(NOW.getTime() - age) })))
+    const { api } = make({ search: { body: search(spread) }, gnews: 'down', chart: { body: chart(closes, stamps) } })
+    const rec = async (h) => (await api.post('/api/predict/AAPL/sync', { horizon_days: h })).data
+    const [d1, d5, d14] = [await rec(1), await rec(5), await rec(14)]
+    expect([d1.events, d5.events, d14.events]).toEqual([1, 3, 6])
+    expect([d1.sentiment_weight, d5.sentiment_weight, d14.sentiment_weight]).toEqual([0.25, 0.5, 0.667]) // events / (events + 3)
   })
 
   it('the EWMA stat changes with the window', async () => {
